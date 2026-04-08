@@ -1,0 +1,429 @@
+{
+  "overview": {
+    "name": "NAITIVE WidgetOS Reporting and Publishing Layer",
+    "goal": "Define branded result outputs, downloadable reports, embed packaging, CRM handoff payloads, and publish-time quality gates that complete the WidgetOS delivery chain.",
+    "principles": [
+      "Every widget outcome should resolve into a shareable, branded result object and a portable report payload.",
+      "Publish flows must preserve brand fidelity across hosted pages, embeds, and exported artifacts.",
+      "Lead handoff payloads must include enough context for downstream personalization and sales follow-up.",
+      "Embed delivery should be secure, observable, and configurable without forking widget logic.",
+      "Publishing must fail closed when branding, analytics, or compliance requirements are not satisfied."
+    ]
+  },
+  "report_templates": {
+    "formats": [
+      "inline_result_view",
+      "pdf_report",
+      "email_summary",
+      "crm_snapshot"
+    ],
+    "template_schema": {
+      "type": "object",
+      "required": [
+        "templateId",
+        "reportType",
+        "audience",
+        "sections"
+      ],
+      "properties": {
+        "templateId": {
+          "type": "string"
+        },
+        "reportType": {
+          "type": "string",
+          "enum": [
+            "summary",
+            "assessment",
+            "calculator",
+            "benchmark",
+            "roadmap"
+          ]
+        },
+        "audience": {
+          "type": "string"
+        },
+        "deliveryModes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "hero",
+                  "summary",
+                  "metric_grid",
+                  "chart",
+                  "recommendations",
+                  "roadmap",
+                  "appendix",
+                  "cta_block"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "dataBinding": {
+                "type": "string"
+              },
+              "maxItems": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "ctaPolicy": {
+          "type": "object"
+        },
+        "brandingMode": {
+          "type": "string",
+          "enum": [
+            "workspace_default",
+            "project_override",
+            "published_asset_snapshot"
+          ]
+        }
+      }
+    },
+    "starter_templates": [
+      {
+        "templateId": "assessment-pdf-v1",
+        "reportType": "assessment",
+        "audience": "Executive buyer",
+        "deliveryModes": [
+          "pdf_report",
+          "email_summary",
+          "crm_snapshot"
+        ],
+        "sections": [
+          "hero",
+          "summary",
+          "metric_grid",
+          "recommendations",
+          "roadmap",
+          "cta_block"
+        ]
+      },
+      {
+        "templateId": "calculator-summary-v1",
+        "reportType": "calculator",
+        "audience": "Operator / evaluator",
+        "deliveryModes": [
+          "inline_result_view",
+          "pdf_report",
+          "crm_snapshot"
+        ],
+        "sections": [
+          "hero",
+          "summary",
+          "metric_grid",
+          "chart",
+          "recommendations",
+          "cta_block"
+        ]
+      },
+      {
+        "templateId": "benchmark-brief-v1",
+        "reportType": "benchmark",
+        "audience": "Growth or RevOps leader",
+        "deliveryModes": [
+          "inline_result_view",
+          "email_summary",
+          "crm_snapshot"
+        ],
+        "sections": [
+          "hero",
+          "summary",
+          "metric_grid",
+          "recommendations",
+          "appendix",
+          "cta_block"
+        ]
+      }
+    ]
+  },
+  "branding_output_rules": {
+    "theme_tokens_required": [
+      "surface",
+      "surfaceElevated",
+      "textPrimary",
+      "textMuted",
+      "accent",
+      "accentForeground",
+      "border",
+      "success",
+      "warning"
+    ],
+    "asset_rules": [
+      "Logo lockup should support square, horizontal, and text-only fallback modes.",
+      "Published reports should snapshot theme tokens at publish time to prevent retroactive visual drift.",
+      "Hosted page, embed shell, email summary, and exported report should share headline, CTA, and result taxonomy vocabulary.",
+      "Dark-mode default is required; light-mode export optional but generated from the same normalized token set.",
+      "Accessibility checks must verify contrast for headline, body text, CTA, and score-band states."
+    ],
+    "copy_rules": [
+      "Report titles should be outcome-oriented rather than generic widget names.",
+      "CTA copy should reflect the result state and user segment, not static global text.",
+      "Recommendations should preserve the same strategic framing across inline, PDF, email, and CRM outputs."
+    ]
+  },
+  "embed_packaging": {
+    "delivery_modes": [
+      {
+        "mode": "script_embed",
+        "description": "Single script tag bootstraps iframe or shadow-DOM hosted runtime.",
+        "required_config": [
+          "publishedSlug",
+          "workspaceKey",
+          "containerSelector"
+        ]
+      },
+      {
+        "mode": "iframe_embed",
+        "description": "Hosted widget served in isolated frame for maximum compatibility.",
+        "required_config": [
+          "publishedSlug",
+          "frameTitle"
+        ]
+      },
+      {
+        "mode": "headless_runtime",
+        "description": "Advanced customers render UI shell but call WidgetOS runtime APIs for state, scoring, and result composition.",
+        "required_config": [
+          "publishedSlug",
+          "apiKey",
+          "originAllowlist"
+        ]
+      }
+    ],
+    "security_rules": [
+      "Validate allowed origins for postMessage communication.",
+      "Signed publish token required for privileged runtime actions.",
+      "Embed config should never expose private CRM secrets or raw workspace credentials.",
+      "Versioned runtime bundle should remain compatible with older published assets for a defined support window."
+    ],
+    "observability": [
+      "embed_loaded",
+      "embed_resized",
+      "embed_error",
+      "cross_origin_message_received",
+      "runtime_version_resolved"
+    ]
+  },
+  "crm_handoff_payloads": {
+    "destinations": [
+      "hubspot",
+      "salesforce",
+      "webhook_generic"
+    ],
+    "lead_payload_schema": {
+      "type": "object",
+      "required": [
+        "lead",
+        "project",
+        "result",
+        "attribution"
+      ],
+      "properties": {
+        "lead": {
+          "type": "object",
+          "required": [
+            "email"
+          ],
+          "properties": {
+            "email": {
+              "type": "string"
+            },
+            "firstName": {
+              "type": "string"
+            },
+            "lastName": {
+              "type": "string"
+            },
+            "company": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string"
+            },
+            "phone": {
+              "type": "string"
+            }
+          }
+        },
+        "project": {
+          "type": "object",
+          "required": [
+            "workspaceId",
+            "projectId",
+            "widgetType",
+            "publishedAssetId"
+          ],
+          "properties": {
+            "workspaceId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "widgetType": {
+              "type": "string"
+            },
+            "publishedAssetId": {
+              "type": "string"
+            },
+            "reportTemplateId": {
+              "type": "string"
+            }
+          }
+        },
+        "result": {
+          "type": "object",
+          "required": [
+            "summaryTitle",
+            "summaryValue",
+            "band"
+          ],
+          "properties": {
+            "summaryTitle": {
+              "type": "string"
+            },
+            "summaryValue": {
+              "type": "string"
+            },
+            "band": {
+              "type": "string"
+            },
+            "topRecommendations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "ctaId": {
+              "type": "string"
+            },
+            "reportUrl": {
+              "type": "string"
+            }
+          }
+        },
+        "attribution": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "campaign": {
+              "type": "string"
+            },
+            "utmMedium": {
+              "type": "string"
+            },
+            "utmSource": {
+              "type": "string"
+            },
+            "referrer": {
+              "type": "string"
+            }
+          }
+        },
+        "consent": {
+          "type": "object"
+        },
+        "rawInputs": {
+          "type": "object"
+        }
+      }
+    },
+    "routing_rules": [
+      "High-intent bands should route to sales queue and trigger follow-up CTA workflow.",
+      "Lower-intent leads may route to nurture workflow with report link and category-specific follow-up.",
+      "Webhook delivery should be idempotent using leadId plus publishedAssetId plus sessionId composite key."
+    ]
+  },
+  "publishing_workflow": {
+    "states": [
+      "draft",
+      "preview_ready",
+      "validation_failed",
+      "publish_ready",
+      "published",
+      "deprecated",
+      "archived"
+    ],
+    "required_checks": [
+      "spec validation passes",
+      "engine validation passes",
+      "branding tokens complete",
+      "analytics bindings present",
+      "report template selected when gate mode requires downloadable output",
+      "crm destination resolved when follow-up automation enabled",
+      "seo metadata present for hosted pages"
+    ],
+    "publish_outputs": [
+      "hosted_page",
+      "embed_bundle",
+      "report_template_binding",
+      "crm_mapping_snapshot",
+      "asset_version_record"
+    ]
+  },
+  "export_rules": {
+    "downloads": [
+      "pdf",
+      "png-summary-card",
+      "csv-results",
+      "json-result-payload"
+    ],
+    "constraints": [
+      "Exports should use the publish-time asset snapshot, not mutable draft config.",
+      "PDF export should include generation timestamp, report title, summary card, recommendations, and CTA footer.",
+      "CSV and JSON exports should exclude PII fields unless explicitly permitted by workspace settings.",
+      "Exports should be access-controlled by signed URLs or authenticated user session."
+    ]
+  },
+  "quality_gates": {
+    "validation_flags": [
+      "missing_brand_snapshot",
+      "missing_report_template",
+      "missing_crm_mapping",
+      "weak_result_summary",
+      "cta_copy_mismatch",
+      "missing_consent_copy",
+      "untracked_embed_mode",
+      "export_permission_gap"
+    ],
+    "release_checks": [
+      "Golden-path preview test passes for seeded archetypes.",
+      "Hosted page and embed render match the same result state.",
+      "CRM payload contract validates for every enabled destination.",
+      "PDF and email summaries preserve recommendation order and CTA identity.",
+      "Analytics events exist for publish, report request, lead submit, and CTA click."
+    ]
+  },
+  "implementation_rules": [
+    "Treat report generation as a first-class product path, not a post-processing afterthought.",
+    "Store publish-time snapshots for theme tokens, CTA copy, and CRM mappings.",
+    "Keep export builders pure and deterministic from result payload plus template plus brand snapshot.",
+    "Do not let embed packaging bypass analytics or consent requirements.",
+    "Every published asset should declare which report template and CRM mapping version it uses."
+  ]
+}

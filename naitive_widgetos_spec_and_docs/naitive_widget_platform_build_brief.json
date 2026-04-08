@@ -1,0 +1,933 @@
+{
+  "product": {
+    "document_title": "NAITIVE WidgetOS Source of Truth",
+    "version": "v1.0",
+    "date": "2026-03-09",
+    "owner": "Chris Skaling / NAITIVE",
+    "positioning": "AI-native platform for generating branded interactive leadgen widgets, tools, calculators, analyzers, and simulations focused on AI adoption, automation, and AI-enabled business workflows.",
+    "thesis": [
+      "Interactive utility converts better than static lead magnets because users receive immediate value before being asked to convert.",
+      "AI-native builder workflows should start from plain-English intent and generate widget concepts, logic, branding, and deployment artifacts automatically.",
+      "The platform should behave like a demand-generation factory: research opportunities, generate assets, publish quickly, and optimize based on conversion and usage signals."
+    ],
+    "reference_patterns": [
+      {
+        "name": "WrapifAI",
+        "url": "https://wrapifai.com",
+        "pattern_summary": "Prompt-to-tool builder for no-code AI mini-tools focused on SEO, lead capture, embedding, customization, and backend extensibility.",
+        "design_lessons": [
+          "Lead with a prompt box that asks what tool the user wants to create.",
+          "Keep the creation flow short: describe, generate, customize, publish.",
+          "Treat embed/share as first-class distribution paths.",
+          "Support backend actions like email notifications and webhooks so tools are conversion-capable, not just decorative."
+        ]
+      },
+      {
+        "name": "TryFreeTool",
+        "url": "https://tryfreetool.com/",
+        "pattern_summary": "Directory-style collection of simple AI-powered utility tools organized for organic discovery and fast usage.",
+        "design_lessons": [
+          "A searchable gallery of narrow tools can compound SEO and discovery.",
+          "Each tool should deliver value immediately with low friction.",
+          "Category pages and industry-specific tool pages can create scalable long-tail acquisition surfaces.",
+          "Template reuse matters more than bespoke builds for expanding coverage quickly."
+        ]
+      }
+    ],
+    "personas": [
+      {
+        "name": "Agency Builder",
+        "needs": [
+          "Launch multiple branded widgets fast",
+          "White-label outputs",
+          "Reuse winning templates across clients",
+          "Capture and route qualified leads"
+        ]
+      },
+      {
+        "name": "Growth Marketer",
+        "needs": [
+          "Find SEO-friendly interactive opportunities",
+          "Improve conversion rates",
+          "Run campaign-specific tools",
+          "Measure starts, completions, and leads"
+        ]
+      },
+      {
+        "name": "Founder/Operator",
+        "needs": [
+          "Create differentiated acquisition assets",
+          "Move quickly without heavy setup",
+          "Look premium by default",
+          "Tie usage to pipeline value"
+        ]
+      }
+    ],
+    "widget_categories": [
+      {
+        "category": "Diagnostic",
+        "examples": [
+          "AI Readiness Scorecard",
+          "AI Ops Maturity Audit",
+          "RAG Readiness Checker"
+        ],
+        "conversion": "Unlock full score breakdown and roadmap via email gate"
+      },
+      {
+        "category": "Calculator",
+        "examples": [
+          "AI ROI Calculator",
+          "Support Automation Savings Estimator",
+          "Agent Deployment Cost Calculator"
+        ],
+        "conversion": "Deliver savings model and downloadable business case"
+      },
+      {
+        "category": "Recommendation",
+        "examples": [
+          "Best AI Stack Recommender",
+          "LLM Model Selection Advisor",
+          "AI Use-Case Matcher"
+        ],
+        "conversion": "Gate detailed recommendations or vendor shortlist"
+      },
+      {
+        "category": "Planning",
+        "examples": [
+          "90-Day AI Adoption Planner",
+          "AI Agent Rollout Roadmap Builder",
+          "AI Experiment Backlog Generator"
+        ],
+        "conversion": "Email the full plan and CTA to book strategy session"
+      },
+      {
+        "category": "Simulation",
+        "examples": [
+          "AI Sales Objection Simulator",
+          "Support Escalation Simulator",
+          "Prompt Quality Battle Tester"
+        ],
+        "conversion": "Deliver scored recap, coaching, and follow-up CTA"
+      },
+      {
+        "category": "Benchmark",
+        "examples": [
+          "AI Maturity Benchmark",
+          "Automation Gap Benchmark",
+          "AI Risk Posture Benchmark"
+        ],
+        "conversion": "Gate peer comparison and improvement plan"
+      }
+    ],
+    "core_systems": [
+      {
+        "system": "SEO Widget Researcher Agent",
+        "purpose": "Discover high-intent search opportunities and recommend widget ideas by intent, channel, and conversion potential.",
+        "key_capabilities": [
+          "Keyword opportunity discovery",
+          "SERP intent classification",
+          "Opportunity scoring",
+          "Title and angle generation",
+          "One-click handoff into builder"
+        ]
+      },
+      {
+        "system": "Natural Language Widget Builder",
+        "purpose": "Turn plain-English prompts into structured widget concepts, flows, logic, and requirements.",
+        "key_capabilities": [
+          "Prompt interpretation",
+          "Concept generation",
+          "Input/output schema drafting",
+          "Assumption surfacing",
+          "Editable spec generation"
+        ]
+      },
+      {
+        "system": "Widget Generator Engine",
+        "purpose": "Compile specs into deployable hosted pages and embeddable widgets with analytics and lead capture.",
+        "key_capabilities": [
+          "Component generation",
+          "Logic compilation",
+          "Result-state rendering",
+          "Hosted page output",
+          "Embed package output"
+        ]
+      },
+      {
+        "system": "Branding Harvester",
+        "purpose": "Ingest a company URL and infer a usable brand kit for default theming and copy alignment.",
+        "key_capabilities": [
+          "Logo discovery",
+          "Color extraction",
+          "Style token mapping",
+          "Accessibility-safe theme normalization",
+          "Tone hints"
+        ]
+      },
+      {
+        "system": "Complexity Engine",
+        "purpose": "Score builds XS-XXL for pricing, routing, expectations, and implementation planning.",
+        "key_capabilities": [
+          "Dimension scoring",
+          "Complexity explanation",
+          "Routing to manual review",
+          "Estimate generation"
+        ]
+      },
+      {
+        "system": "Surprise Me AI",
+        "purpose": "Generate differentiated widget concepts from sparse business context.",
+        "key_capabilities": [
+          "Creative ideation",
+          "Industry pain synthesis",
+          "Value proposition generation",
+          "Fast-launch versus premium concept variants"
+        ]
+      }
+    ],
+    "architecture": {
+      "frontend": [
+        "Next.js",
+        "TypeScript",
+        "Tailwind",
+        "shadcn/ui",
+        "Embeddable widget runtime"
+      ],
+      "backend": [
+        "Node/TypeScript services",
+        "Postgres",
+        "Redis/queue",
+        "Object storage",
+        "Event bus"
+      ],
+      "ai_layer": [
+        "Structured generation",
+        "Prompt routing",
+        "Evaluation and guardrails",
+        "Caching",
+        "Spec-to-code transforms"
+      ],
+      "services": [
+        "Auth and Workspace Service",
+        "Brand Enrichment Service",
+        "Widget Spec Service",
+        "Widget Generation Service",
+        "Publishing Service",
+        "Lead Capture and Integrations Service",
+        "Analytics and Experimentation Service",
+        "Report Generation Service"
+      ]
+    },
+    "design_standards": {
+      "visual_direction": "Dark-mode first, black/white minimalism, shadcn-inspired structure, high-contrast typography, restrained motion, premium SaaS feel.",
+      "rules": [
+        "One accent color max by default, with brand override when a brand kit exists.",
+        "Results should feel like intelligence dashboards, not quizzes.",
+        "Use natural-language and command-bar patterns where possible.",
+        "Accessibility is non-negotiable for contrast, spacing, and form readability."
+      ]
+    },
+    "v1_scope": {
+      "must_have": [
+        "Prompt-to-widget concept generation",
+        "Editable spec view",
+        "Five to eight AI-focused archetypes",
+        "Hosted page publishing",
+        "Embeddable widget publishing",
+        "Lead gate configuration",
+        "Brand import from URL",
+        "Result/report delivery",
+        "Analytics for starts, completions, and conversions",
+        "Template save/clone",
+        "Complexity scoring XS-XXL"
+      ],
+      "phase_two": [
+        "Benchmark datasets",
+        "Deep CRM integrations",
+        "Advanced experiment engine",
+        "Agency white-label control plane",
+        "Autonomous optimization loops",
+        "Live-data XXL widgets"
+      ]
+    }
+  },
+  "milestones": [
+    {
+      "id": "M1",
+      "name": "Foundation",
+      "goal": "Stand up the app shell, data model, design system, and event pipeline.",
+      "exit_criteria": "Internal users can create workspaces and projects; event tracking works; the UI shell is stable."
+    },
+    {
+      "id": "M2",
+      "name": "Prompt-to-Spec Builder",
+      "goal": "Convert natural-language inputs into selectable concepts and editable specs.",
+      "exit_criteria": "A prompt reliably returns multiple concepts, structured specs, and complexity scores."
+    },
+    {
+      "id": "M3",
+      "name": "Generator Engine",
+      "goal": "Generate working widget experiences for core archetypes.",
+      "exit_criteria": "At least five archetypes can be generated and tested end-to-end."
+    },
+    {
+      "id": "M4",
+      "name": "Branding Integration",
+      "goal": "Translate a company URL into usable design tokens and brand-safe UI.",
+      "exit_criteria": "Generated widgets can render in default or branded mode with manual corrections."
+    },
+    {
+      "id": "M5",
+      "name": "Lead Capture and Follow-Up",
+      "goal": "Turn usage into structured leads and send actionable follow-up outputs.",
+      "exit_criteria": "Lead capture, result delivery, and routing payloads are production-usable."
+    },
+    {
+      "id": "M6",
+      "name": "SEO Research Agent",
+      "goal": "Recommend which widgets to build next using search-intent intelligence.",
+      "exit_criteria": "Users can move from opportunity brief directly into builder generation."
+    },
+    {
+      "id": "M7",
+      "name": "Template Library and Remixing",
+      "goal": "Create a reusable library and remix flow for scale.",
+      "exit_criteria": "Winning widgets are cloneable, searchable, and reusable across contexts."
+    },
+    {
+      "id": "M8",
+      "name": "Optimization Layer",
+      "goal": "Measure funnel performance and generate conversion improvement suggestions.",
+      "exit_criteria": "The platform can detect weak points and propose measurable tests."
+    },
+    {
+      "id": "M9",
+      "name": "Agency Expansion",
+      "goal": "Support multi-client and white-label operating models.",
+      "exit_criteria": "One operator can manage multiple brands, clients, and reporting surfaces."
+    }
+  ],
+  "backlog": [
+    {
+      "id": "B-001",
+      "milestone": "M1",
+      "domain": "Platform",
+      "title": "Initialize monorepo and app packages",
+      "description": "Set up web app, shared UI package, widget runtime package, and server package.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "None",
+      "acceptance_criteria": "Monorepo builds locally and in CI"
+    },
+    {
+      "id": "B-002",
+      "milestone": "M1",
+      "domain": "Platform",
+      "title": "Provision environments and secrets strategy",
+      "description": "Define dev, staging, and production environment conventions.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-001",
+      "acceptance_criteria": "Environment matrix documented and bootstrapped"
+    },
+    {
+      "id": "B-003",
+      "milestone": "M1",
+      "domain": "Auth",
+      "title": "Implement authentication and workspace creation",
+      "description": "Support user auth and first-workspace onboarding.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-001",
+      "acceptance_criteria": "Authenticated user can create workspace"
+    },
+    {
+      "id": "B-004",
+      "milestone": "M1",
+      "domain": "Data",
+      "title": "Create initial Postgres schema",
+      "description": "Add tables for workspaces, brand profiles, widget projects, specs, versions, published assets, and events.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-001",
+      "acceptance_criteria": "Schema migrations apply cleanly"
+    },
+    {
+      "id": "B-005",
+      "milestone": "M1",
+      "domain": "Design System",
+      "title": "Create token system and dark-mode base theme",
+      "description": "Implement neutral palette, spacing scale, typography scale, and card/panel primitives.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-001",
+      "acceptance_criteria": "Theme is consistent across shell screens"
+    },
+    {
+      "id": "B-006",
+      "milestone": "M1",
+      "domain": "Shell",
+      "title": "Build command-style navigation shell",
+      "description": "Create workspace switcher, left nav, top command input, and project shell.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-003,B-005",
+      "acceptance_criteria": "Users can navigate core surfaces"
+    },
+    {
+      "id": "B-007",
+      "milestone": "M1",
+      "domain": "Analytics",
+      "title": "Implement event ingestion baseline",
+      "description": "Track app events for builder starts, publishes, and widget interactions.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-004",
+      "acceptance_criteria": "Events persist and are queryable"
+    },
+    {
+      "id": "B-008",
+      "milestone": "M2",
+      "domain": "Builder",
+      "title": "Create prompt intake surface",
+      "description": "Single high-signal prompt UI with examples and mode toggles.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-006",
+      "acceptance_criteria": "Prompt input is usable on desktop and mobile"
+    },
+    {
+      "id": "B-009",
+      "milestone": "M2",
+      "domain": "AI",
+      "title": "Build prompt interpretation pipeline",
+      "description": "Translate plain-English prompt into structured intent fields.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-008,B-004",
+      "acceptance_criteria": "Interpretation returns deterministic schema"
+    },
+    {
+      "id": "B-010",
+      "milestone": "M2",
+      "domain": "AI",
+      "title": "Generate three concept variants",
+      "description": "Return alternative widget concepts with value prop and fit rationale.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-009",
+      "acceptance_criteria": "At least three concepts shown with clear differences"
+    },
+    {
+      "id": "B-011",
+      "milestone": "M2",
+      "domain": "Builder",
+      "title": "Create concept selection view",
+      "description": "Let users compare ideas and choose one to continue.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-010",
+      "acceptance_criteria": "Selected concept feeds spec generation"
+    },
+    {
+      "id": "B-012",
+      "milestone": "M2",
+      "domain": "AI",
+      "title": "Generate editable widget spec",
+      "description": "Produce inputs, outputs, logic, gate, CTA, and report definition.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-011",
+      "acceptance_criteria": "Spec is editable and versioned"
+    },
+    {
+      "id": "B-013",
+      "milestone": "M2",
+      "domain": "Complexity",
+      "title": "Implement XS-XXL complexity scoring",
+      "description": "Score input complexity, branching, AI depth, integrations, and output richness.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-012",
+      "acceptance_criteria": "Complexity with explanation appears in spec"
+    },
+    {
+      "id": "B-014",
+      "milestone": "M2",
+      "domain": "Builder",
+      "title": "Persist assumptions and versions",
+      "description": "Store generated assumptions and revision history.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-012",
+      "acceptance_criteria": "Users can review previous versions"
+    },
+    {
+      "id": "B-015",
+      "milestone": "M3",
+      "domain": "Generator",
+      "title": "Create widget renderer framework",
+      "description": "Render inputs, steps, validation, and result states from config.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-012",
+      "acceptance_criteria": "Renderer supports config-driven output"
+    },
+    {
+      "id": "B-016",
+      "milestone": "M3",
+      "domain": "Generator",
+      "title": "Implement scoring and recommendation engine",
+      "description": "Support weighted scores, conditional branches, and segmented recommendations.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-015",
+      "acceptance_criteria": "Logic engine matches spec behavior"
+    },
+    {
+      "id": "B-017",
+      "milestone": "M3",
+      "domain": "Generator",
+      "title": "Build archetype: AI readiness scorecard",
+      "description": "Deliver complete widget with scoring and roadmap.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-016",
+      "acceptance_criteria": "Readiness widget is production-quality"
+    },
+    {
+      "id": "B-018",
+      "milestone": "M3",
+      "domain": "Generator",
+      "title": "Build archetype: ROI calculator",
+      "description": "Deliver financial output widget with assumptions and CTA.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-016",
+      "acceptance_criteria": "ROI widget calculates and renders results"
+    },
+    {
+      "id": "B-019",
+      "milestone": "M3",
+      "domain": "Generator",
+      "title": "Build archetype: support savings estimator",
+      "description": "Deliver support automation savings experience.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-016",
+      "acceptance_criteria": "Estimator produces plausible outputs"
+    },
+    {
+      "id": "B-020",
+      "milestone": "M3",
+      "domain": "Generator",
+      "title": "Build archetype: use-case prioritizer",
+      "description": "Create planning-oriented recommendation experience.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-016",
+      "acceptance_criteria": "Prioritizer returns ranked recommendations"
+    },
+    {
+      "id": "B-021",
+      "milestone": "M3",
+      "domain": "Generator",
+      "title": "Build archetype: objection simulator",
+      "description": "Create simulation flow with AI scoring.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-016",
+      "acceptance_criteria": "Simulator returns scored feedback"
+    },
+    {
+      "id": "B-022",
+      "milestone": "M3",
+      "domain": "Publishing",
+      "title": "Generate hosted page output",
+      "description": "Wrap widgets in SEO-friendly hosted pages.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-015",
+      "acceptance_criteria": "Hosted page deploys with metadata"
+    },
+    {
+      "id": "B-023",
+      "milestone": "M3",
+      "domain": "Publishing",
+      "title": "Generate embeddable runtime",
+      "description": "Package widgets for script or iframe embed.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-022",
+      "acceptance_criteria": "Embed works on external site"
+    },
+    {
+      "id": "B-024",
+      "milestone": "M3",
+      "domain": "QA",
+      "title": "Build preview and test harness",
+      "description": "Preview generated widgets against sample payloads.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-015",
+      "acceptance_criteria": "Team can review before publish"
+    },
+    {
+      "id": "B-025",
+      "milestone": "M4",
+      "domain": "Branding",
+      "title": "Create company URL intake",
+      "description": "Accept company URL during project setup or later edit.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-006",
+      "acceptance_criteria": "URL can be stored and re-run"
+    },
+    {
+      "id": "B-026",
+      "milestone": "M4",
+      "domain": "Branding",
+      "title": "Extract logo and palette candidates",
+      "description": "Run fetch and inference to identify logo and primary colors.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-025",
+      "acceptance_criteria": "Brand assets are returned with confidence"
+    },
+    {
+      "id": "B-027",
+      "milestone": "M4",
+      "domain": "Branding",
+      "title": "Map brand kit to theme tokens",
+      "description": "Normalize extracted brand data to component-safe theme values.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-026,B-005",
+      "acceptance_criteria": "Theme tokens pass contrast checks"
+    },
+    {
+      "id": "B-028",
+      "milestone": "M4",
+      "domain": "Branding",
+      "title": "Create brand review and override UI",
+      "description": "Allow manual correction of brand choices before publish.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-027",
+      "acceptance_criteria": "User can edit logo, color, and accent settings"
+    },
+    {
+      "id": "B-029",
+      "milestone": "M5",
+      "domain": "Lead Capture",
+      "title": "Build gate placement configuration",
+      "description": "Support hard gate, soft gate, and post-result gate rules.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-015",
+      "acceptance_criteria": "Gate timing is configurable"
+    },
+    {
+      "id": "B-030",
+      "milestone": "M5",
+      "domain": "Lead Capture",
+      "title": "Store leads with response context",
+      "description": "Persist contact info plus structured answers and derived values.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-029,B-004",
+      "acceptance_criteria": "Lead record is usable by downstream systems"
+    },
+    {
+      "id": "B-031",
+      "milestone": "M5",
+      "domain": "Follow-up",
+      "title": "Generate result email delivery",
+      "description": "Send users their summary or report after form completion.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-030",
+      "acceptance_criteria": "Email includes correct result context"
+    },
+    {
+      "id": "B-032",
+      "milestone": "M5",
+      "domain": "Integrations",
+      "title": "Create webhook payloads and CRM-ready shape",
+      "description": "Emit structured events and lead payloads for external systems.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-030",
+      "acceptance_criteria": "Payload contract documented and tested"
+    },
+    {
+      "id": "B-033",
+      "milestone": "M5",
+      "domain": "Scoring",
+      "title": "Add lead scoring rules",
+      "description": "Use persona, company size, result severity, and engagement to score leads.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-030",
+      "acceptance_criteria": "Leads receive a usable priority score"
+    },
+    {
+      "id": "B-034",
+      "milestone": "M6",
+      "domain": "Research",
+      "title": "Model opportunity brief schema",
+      "description": "Define query, intent, difficulty, value, and recommended widget type.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-004",
+      "acceptance_criteria": "Opportunity schema stable"
+    },
+    {
+      "id": "B-035",
+      "milestone": "M6",
+      "domain": "Research",
+      "title": "Build query discovery and SERP classification",
+      "description": "Collect opportunity ideas and classify them by likely user intent.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-034",
+      "acceptance_criteria": "Intent labels are stored"
+    },
+    {
+      "id": "B-036",
+      "milestone": "M6",
+      "domain": "Research",
+      "title": "Rank opportunities",
+      "description": "Score opportunities by demand, novelty, and conversion fit.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-035",
+      "acceptance_criteria": "Top-ranked briefs feel actionable"
+    },
+    {
+      "id": "B-037",
+      "milestone": "M6",
+      "domain": "Research",
+      "title": "Create research dashboard",
+      "description": "List recommended widgets and let users launch generation.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-036",
+      "acceptance_criteria": "Brief-to-builder handoff works"
+    },
+    {
+      "id": "B-038",
+      "milestone": "M7",
+      "domain": "Library",
+      "title": "Persist templates and archetypes",
+      "description": "Save finished widgets into a searchable internal library.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-022",
+      "acceptance_criteria": "Templates are reusable"
+    },
+    {
+      "id": "B-039",
+      "milestone": "M7",
+      "domain": "Library",
+      "title": "Add tagging and search",
+      "description": "Support category, persona, industry, and complexity filtering.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-038",
+      "acceptance_criteria": "Users can find relevant templates quickly"
+    },
+    {
+      "id": "B-040",
+      "milestone": "M7",
+      "domain": "Builder",
+      "title": "Create remix workflow",
+      "description": "Allow existing widget to be adapted for new audience or offer.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-038,B-012",
+      "acceptance_criteria": "Remix creates new version, not overwrite"
+    },
+    {
+      "id": "B-041",
+      "milestone": "M7",
+      "domain": "AI",
+      "title": "Implement Surprise Me mode",
+      "description": "Generate novel concepts from industry and offer context.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-010",
+      "acceptance_criteria": "Results feel meaningfully different from templates"
+    },
+    {
+      "id": "B-042",
+      "milestone": "M8",
+      "domain": "Analytics",
+      "title": "Build widget funnel dashboards",
+      "description": "Track visits, starts, completions, gate conversion, and CTA clicks.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "B-007,B-022",
+      "acceptance_criteria": "Dashboard answers performance questions"
+    },
+    {
+      "id": "B-043",
+      "milestone": "M8",
+      "domain": "AI",
+      "title": "Generate CRO recommendations",
+      "description": "Analyze funnel drop-off and recommend copy, gate, or output changes.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-042",
+      "acceptance_criteria": "Recommendations are specific and testable"
+    },
+    {
+      "id": "B-044",
+      "milestone": "M8",
+      "domain": "Experiments",
+      "title": "Support variant generation",
+      "description": "Generate and store alternate copy or gate strategies.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-043",
+      "acceptance_criteria": "Variants can be assigned and tracked"
+    },
+    {
+      "id": "B-045",
+      "milestone": "M8",
+      "domain": "Experiments",
+      "title": "Track experiment outcomes",
+      "description": "Measure conversion lift or decline by variant.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-044,B-042",
+      "acceptance_criteria": "Users can see winner and sample size"
+    },
+    {
+      "id": "B-046",
+      "milestone": "M9",
+      "domain": "Agency",
+      "title": "Create multi-client workspace model",
+      "description": "Allow one operator to manage many brands and client projects.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-003,B-004",
+      "acceptance_criteria": "Data model supports client isolation"
+    },
+    {
+      "id": "B-047",
+      "milestone": "M9",
+      "domain": "Agency",
+      "title": "Add white-label publishing controls",
+      "description": "Custom domains, brand defaults, and client-facing surfaces.",
+      "priority": "P1",
+      "status": "Open",
+      "dependencies": "B-046,B-022",
+      "acceptance_criteria": "White-label pages can be published"
+    },
+    {
+      "id": "B-048",
+      "milestone": "M9",
+      "domain": "Agency",
+      "title": "Build client reporting dashboard",
+      "description": "Summarize usage, leads, and top-performing tools per client.",
+      "priority": "P2",
+      "status": "Open",
+      "dependencies": "B-046,B-042",
+      "acceptance_criteria": "Dashboard presents client-level results"
+    },
+    {
+      "id": "B-049",
+      "milestone": "M9",
+      "domain": "Ops",
+      "title": "Create approval flows for client delivery",
+      "description": "Support draft review and publish approval.",
+      "priority": "P2",
+      "status": "Open",
+      "dependencies": "B-046,B-024",
+      "acceptance_criteria": "Approvals are tracked"
+    },
+    {
+      "id": "B-050",
+      "milestone": "M9",
+      "domain": "Docs",
+      "title": "Finalize v1 implementation handbook",
+      "description": "Document system contracts, playbooks, QA checklist, and rollout plan.",
+      "priority": "P0",
+      "status": "Open",
+      "dependencies": "All prior milestones",
+      "acceptance_criteria": "Engineering handoff is complete"
+    }
+  ],
+  "api_surfaces": [
+    {
+      "name": "POST /api/builder/interpret",
+      "purpose": "Convert a prompt into structured intent fields."
+    },
+    {
+      "name": "POST /api/builder/concepts",
+      "purpose": "Return multiple widget concepts for a prompt."
+    },
+    {
+      "name": "POST /api/specs",
+      "purpose": "Create or revise a widget spec."
+    },
+    {
+      "name": "POST /api/generate",
+      "purpose": "Compile a widget spec into preview artifacts."
+    },
+    {
+      "name": "POST /api/publish",
+      "purpose": "Publish hosted and embeddable outputs."
+    },
+    {
+      "name": "POST /api/brand/import",
+      "purpose": "Create brand kit from a company URL."
+    },
+    {
+      "name": "POST /api/leads/capture",
+      "purpose": "Persist lead and response payloads."
+    },
+    {
+      "name": "GET /api/analytics/widget/:id",
+      "purpose": "Return usage and conversion metrics."
+    },
+    {
+      "name": "POST /api/research/opportunities",
+      "purpose": "Create opportunity briefs for widget ideas."
+    }
+  ],
+  "entities": [
+    "Workspace",
+    "User",
+    "BrandProfile",
+    "AudienceProfile",
+    "OfferProfile",
+    "WidgetProject",
+    "WidgetSpec",
+    "WidgetVersion",
+    "PublishedAsset",
+    "Lead",
+    "LeadEvent",
+    "ConversionEvent",
+    "OpportunityBrief",
+    "Experiment",
+    "Recommendation",
+    "ReportArtifact"
+  ],
+  "routing_rules": {
+    "xs": "Auto-generate with minimal review",
+    "s": "Auto-generate with preview QA",
+    "m": "Auto-generate with logic QA and brand review",
+    "l": "Require manual review before publish",
+    "xl": "Require product/engineering review and staged release",
+    "xxl": "Require project plan, integration validation, and human approval"
+  },
+  "definition_of_done": [
+    "Feature exists in working product form",
+    "Analytics and error states are instrumented where relevant",
+    "Spec or contract changes are documented",
+    "Acceptance criteria are demonstrably met",
+    "No known blocker remains for the next milestone"
+  ]
+}
