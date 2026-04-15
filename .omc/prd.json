@@ -1,0 +1,156 @@
+{
+  "project": "asset-factory-portal-remediation",
+  "stories": [
+    {
+      "id": "US-001",
+      "title": "Replace execSync/curl Vercel calls with native fetch",
+      "passes": true,
+      "acceptanceCriteria": [
+        "No import of 'child_process' exists in server/routes.ts",
+        "No execSync or exec calls exist in server/routes.ts",
+        "No 'curl' string literals exist in server/routes.ts",
+        "NODE_TLS_REJECT_UNAUTHORIZED is not set anywhere in server/",
+        "Vercel API calls use native fetch() and return proper responses",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-002",
+      "title": "Functional lead capture",
+      "passes": true,
+      "acceptanceCriteria": [
+        "leads table exists in shared/schema.ts with fields: id, artifactId, email, name, company, capturedAt",
+        "POST /api/leads endpoint exists in server/routes.ts and validates email field",
+        "POST /api/leads persists a row to the leads table in the database",
+        "LEAD_FORM_HTML in routes.ts uses fetch('/api/leads', ...) not console.log",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-003",
+      "title": "Input validation on PATCH routes",
+      "passes": true,
+      "acceptanceCriteria": [
+        "PATCH /api/runs/:id only allows updating status, currentStage, maxArtifacts, artifactsProduced, errorCount, completedAt fields",
+        "PATCH /api/artifacts/:id only allows updating status, title, description, buildTimeMinutes, resonanceHypothesis fields",
+        "Arbitrary fields like 'id' or 'runId' passed in req.body are stripped and not forwarded to storage",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-004",
+      "title": "Dynamic niche filter in ArtifactsList",
+      "passes": true,
+      "acceptanceCriteria": [
+        "ArtifactsList.tsx does not contain hardcoded array ['Dental', 'HVAC', 'Legal']",
+        "ArtifactsList.tsx fetches niches from /api/niches using useQuery",
+        "Niche filter dropdown is populated from the API response",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-005",
+      "title": "Fix ID generation to use crypto.randomUUID()",
+      "passes": true,
+      "acceptanceCriteria": [
+        "No Date.now().slice() pattern used for ID generation in server/routes.ts",
+        "nicheId generation uses crypto.randomUUID() or a non-colliding alternative",
+        "runId generation uses crypto.randomUUID() or a non-colliding alternative",
+        "artifactId generation (if present) uses crypto.randomUUID()",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-006",
+      "title": "AI SDK + proxy endpoint",
+      "passes": true,
+      "acceptanceCriteria": [
+        "@anthropic-ai/sdk is listed in package.json dependencies",
+        "POST /api/ai/complete endpoint exists in server/routes.ts",
+        "Endpoint validates body: prompt (required, string, max 4000 chars), systemPrompt (optional), maxTokens (optional, default 1000, max 4000)",
+        "Endpoint calls Anthropic claude-haiku-4-5-20251001 and returns { content: string }",
+        "Endpoint is rate-limited to 20 requests/min per IP",
+        "CORS allows requests from *.vercel.app on /api/ai/complete",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-007",
+      "title": "widgetType discriminator in generateArtifactHtml",
+      "passes": true,
+      "acceptanceCriteria": [
+        "generateArtifactHtml() checks artifact.artifactType field first for routing",
+        "Values 'ai-chat', 'ai-scorer', 'ai-simulator' route to the new AI widget generators",
+        "Existing slug-based matching remains as fallback for legacy artifacts",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-008",
+      "title": "AI Chat Widget generator",
+      "passes": true,
+      "acceptanceCriteria": [
+        "generateAiChatWidget(artifact) function exists in server/routes.ts",
+        "Generated HTML contains a chat interface with input field and send button",
+        "Generated HTML contains 3 suggested starter prompts",
+        "Generated HTML calls fetch('{{API_BASE_URL}}/api/ai/complete') with user input",
+        "Generated HTML shows a typing indicator during loading",
+        "After 5 messages, the lead capture form appears before allowing more messages",
+        "Lead capture form POSTs to /api/leads with email, name, and chat transcript",
+        "API_BASE_URL is injected at generation time from process.env.API_BASE_URL",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-009",
+      "title": "AI Scorer Widget generator",
+      "passes": true,
+      "acceptanceCriteria": [
+        "generateAiScorerWidget(artifact) function exists in server/routes.ts",
+        "Generated HTML contains a large textarea for user input",
+        "Generated HTML calls /api/ai/complete and parses JSON response with score, grade, top3_issues, rewrite_example",
+        "Score is displayed as a visual element (number/circle/bar) 0-100",
+        "Hard gate: full rewrite is shown only after email capture",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-010",
+      "title": "AI Simulator Widget generator",
+      "passes": true,
+      "acceptanceCriteria": [
+        "generateAiSimulatorWidget(artifact) function exists in server/routes.ts",
+        "Generated HTML has 2 context setup dropdowns before main input",
+        "Generated HTML calls /api/ai/complete and displays two-panel output: persona_response + coaching_tip",
+        "Soft gate appears after 3 simulations",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-011",
+      "title": "Wire selectedTypes in NewRun flow",
+      "passes": true,
+      "acceptanceCriteria": [
+        "NewRun.tsx includes selectedTypes (or widgetTypes) in the createRun.mutate() payload",
+        "POST /api/runs in routes.ts accepts and stores widgetTypes field",
+        "runs table in shared/schema.ts has widgetTypes column",
+        "Asset type options in NewRun include: ai-chat, ai-scorer, ai-simulator, calculator, assessment, report-funnel",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    },
+    {
+      "id": "US-012",
+      "title": "P2 Polish: staleTime, rate limiting, CORS, gateMode, analytics",
+      "passes": true,
+      "acceptanceCriteria": [
+        "queryClient.ts staleTime is 30000 (not Infinity)",
+        "express-rate-limit is installed and applied globally at 100 req/min",
+        "cors package is installed and configured to allow *.vercel.app and localhost",
+        "artifacts table has gateMode column with default 'soft_gate'",
+        "All widget HTML generators include trackEvent() function that POSTs to /api/events",
+        "POST /api/events endpoint exists and stores events to an events table",
+        "TypeScript compiles without errors (npm run build)"
+      ]
+    }
+  ]
+}

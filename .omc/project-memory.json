@@ -1,0 +1,148 @@
+{
+  "version": "1.0.0",
+  "lastScanned": 1775679949798,
+  "projectRoot": "/Users/chris/Desktop/asset-factory-portal",
+  "techStack": {
+    "languages": [
+      {
+        "name": "JavaScript/TypeScript",
+        "version": null,
+        "confidence": "high",
+        "markers": [
+          "package.json"
+        ]
+      },
+      {
+        "name": "TypeScript",
+        "version": null,
+        "confidence": "high",
+        "markers": [
+          "tsconfig.json"
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "name": "express",
+        "version": "5.0.1",
+        "category": "backend"
+      },
+      {
+        "name": "react",
+        "version": "18.3.1",
+        "category": "frontend"
+      },
+      {
+        "name": "react-dom",
+        "version": "18.3.1",
+        "category": "frontend"
+      },
+      {
+        "name": "esbuild",
+        "version": "0.25.0",
+        "category": "build"
+      },
+      {
+        "name": "vite",
+        "version": "7.3.0",
+        "category": "build"
+      }
+    ],
+    "packageManager": "npm",
+    "runtime": null
+  },
+  "build": {
+    "buildCommand": "npm run build",
+    "testCommand": null,
+    "lintCommand": null,
+    "devCommand": "npm run dev",
+    "scripts": {
+      "dev": "NODE_ENV=development tsx server/index.ts",
+      "build": "tsx script/build.ts",
+      "start": "NODE_ENV=production node dist/index.cjs",
+      "check": "tsc",
+      "db:push": "drizzle-kit push"
+    }
+  },
+  "conventions": {
+    "namingStyle": null,
+    "importStyle": null,
+    "testPattern": null,
+    "fileOrganization": null
+  },
+  "structure": {
+    "isMonorepo": false,
+    "workspaces": [],
+    "mainDirectories": [],
+    "gitBranches": null
+  },
+  "customNotes": [],
+  "directoryMap": {
+    "client": {
+      "path": "client",
+      "purpose": null,
+      "fileCount": 2,
+      "lastAccessed": 1775679949788,
+      "keyFiles": [
+        "index.html"
+      ]
+    },
+    "naitive_widgetos_spec_and_docs": {
+      "path": "naitive_widgetos_spec_and_docs",
+      "purpose": null,
+      "fileCount": 46,
+      "lastAccessed": 1775679949789,
+      "keyFiles": [
+        "generate_builder_layer.py",
+        "generate_builder_layer_docx.js",
+        "generate_engine_layer.py",
+        "generate_engine_layer_docx.js",
+        "generate_handoff_master.py"
+      ]
+    },
+    "script": {
+      "path": "script",
+      "purpose": null,
+      "fileCount": 1,
+      "lastAccessed": 1775679949794,
+      "keyFiles": [
+        "build.ts"
+      ]
+    },
+    "server": {
+      "path": "server",
+      "purpose": null,
+      "fileCount": 5,
+      "lastAccessed": 1775679949794,
+      "keyFiles": [
+        "index.ts",
+        "routes.ts",
+        "static.ts",
+        "storage.ts",
+        "vite.ts"
+      ]
+    },
+    "shared": {
+      "path": "shared",
+      "purpose": null,
+      "fileCount": 1,
+      "lastAccessed": 1775679949794,
+      "keyFiles": [
+        "schema.ts"
+      ]
+    },
+    "client/src": {
+      "path": "client/src",
+      "purpose": "Source code",
+      "fileCount": 3,
+      "lastAccessed": 1775679949794,
+      "keyFiles": [
+        "App.tsx",
+        "index.css",
+        "main.tsx"
+      ]
+    }
+  },
+  "hotPaths": [],
+  "userDirectives": []
+}

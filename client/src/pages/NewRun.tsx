@@ -25,7 +25,7 @@ export default function NewRun() {
   const activeNiches = niches?.filter(n => n.status === "active") || [];
 
   const createRun = useMutation({
-    mutationFn: async (data: { nicheId: string; maxArtifacts: number }) => {
+    mutationFn: async (data: { nicheId: string; maxArtifacts: number; widgetTypes: string[] }) => {
       const res = await apiRequest("POST", "/api/runs", data);
       return res.json();
     },
@@ -58,7 +58,7 @@ export default function NewRun() {
 
     // Create a run for each selected niche
     for (const nicheId of selectedNiches) {
-      createRun.mutate({ nicheId, maxArtifacts });
+      createRun.mutate({ nicheId, maxArtifacts, widgetTypes: selectedTypes });
     }
   };
 
@@ -79,10 +79,12 @@ export default function NewRun() {
   };
 
   const assetTypes = [
-    { id: "widget", label: "Widget", description: "Interactive tool or calculator" },
-    { id: "document", label: "Document", description: "PDF guide or playbook" },
-    { id: "mini-mvp", label: "Mini MVP", description: "Functional mini application" },
-    { id: "micro-deliverable", label: "Micro Deliverable", description: "Small, focused asset" },
+    { id: "ai-chat", label: "AI Chat Widget", description: "Live AI assistant for your niche" },
+    { id: "ai-scorer", label: "AI Scorer", description: "AI analyzes & scores user input" },
+    { id: "ai-simulator", label: "AI Simulator", description: "Role-play AI scenarios" },
+    { id: "calculator", label: "Calculator", description: "Math-based ROI or cost tool" },
+    { id: "assessment", label: "Assessment", description: "Multi-question scoring tool" },
+    { id: "report-funnel", label: "Report Funnel", description: "Q&A → personalized report" },
   ];
 
   return (

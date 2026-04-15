@@ -2,6 +2,8 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import cors from "cors";
+import rateLimit from "express-rate-limit";
 
 const app = express();
 const httpServer = createServer(app);
@@ -11,6 +13,21 @@ declare module "http" {
     rawBody: unknown;
   }
 }
+
+// CORS — allow same-origin + Vercel deployments for AI widget callbacks
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin || origin.endsWith(".vercel.app") || origin.startsWith("http://localhost")) {
+      cb(null, true);
+    } else {
+      cb(null, false);
+    }
+  },
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+}));
+
+// Global rate limit
+app.use(rateLimit({ windowMs: 60_000, max: 100, standardHeaders: true, legacyHeaders: false }));
 
 app.use(
   express.json({

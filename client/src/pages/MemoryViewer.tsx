@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Skeleton } from "@/components/ui/skeleton";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -45,6 +45,17 @@ export default function MemoryViewer() {
     retry: false,
   });
 
+  const synthesize = useMutation({
+    mutationFn: async () => {
+      const agent = selectedAgent || "builder-agent";
+      const res = await apiRequest("POST", `/api/skills/${agent}/synthesize`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/skills", selectedAgent] });
+    },
+  });
+
   // Group memories by lesson type
   const grouped = memories?.reduce<Record<string, AgentMemory[]>>((acc, mem) => {
     const type = mem.lessonType || "uncategorized";
@@ -57,7 +68,17 @@ export default function MemoryViewer() {
 
   return (
     <div>
-      <PageHeader title="Memory" description="Agent learning and accumulated knowledge" />
+      <div className="flex items-center justify-between mb-6">
+        <PageHeader title="Memory" description="Agent learning and accumulated knowledge" />
+        <button
+          onClick={() => synthesize.mutate()}
+          disabled={synthesize.isPending}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-primary/15 hover:bg-primary/25 text-primary text-xs font-medium transition-colors disabled:opacity-50"
+        >
+          <Brain className="h-3.5 w-3.5" />
+          {synthesize.isPending ? "Synthesizing..." : "Synthesize Skill Doc"}
+        </button>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Agent list */}
@@ -155,18 +176,41 @@ export default function MemoryViewer() {
                   <h3 className="text-sm font-semibold text-foreground mb-3">
                     Latest Skill Document — Cycle {skillDoc?.cycleNumber}
                   </h3>
-                  <div className="rounded-lg border border-[hsl(0_0%_10%)] bg-[hsl(0_0%_6%)] p-4">
+                  <div className="rounded-lg border border-[hsl(0_0%_10%)] bg-[hsl(0_0%_6%)] p-4 space-y-3">
                     {skillContent.summary && (
-                      <p className="text-sm text-foreground mb-3">{skillContent.summary}</p>
+                      <p className="text-sm text-foreground">{skillContent.summary}</p>
                     )}
-                    {skillContent.lessons && (
-                      <div className="mb-3">
+                    {skillContent.rules && skillContent.rules.length > 0 && (
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-emerald-400/70 mb-1">Rules</div>
+                        <ul className="space-y-1">
+                          {skillContent.rules.map((l: string, i: number) => (
+                            <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
+                              <span className="text-emerald-400/50">✓</span>{l}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {skillContent.avoidPatterns && skillContent.avoidPatterns.length > 0 && (
+                      <div>
+                        <div className="text-[10px] uppercase tracking-wider text-red-400/70 mb-1">Avoid</div>
+                        <ul className="space-y-1">
+                          {skillContent.avoidPatterns.map((l: string, i: number) => (
+                            <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
+                              <span className="text-red-400/50">✗</span>{l}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {skillContent.lessons && skillContent.lessons.length > 0 && (
+                      <div>
                         <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Lessons</div>
                         <ul className="space-y-1">
                           {skillContent.lessons.map((l: string, i: number) => (
                             <li key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
-                              <span className="text-emerald-400/50">•</span>
-                              {l}
+                              <span className="text-emerald-400/50">•</span>{l}
                             </li>
                           ))}
                         </ul>

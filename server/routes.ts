@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { execSync, exec } from "child_process";
+import Anthropic from "@anthropic-ai/sdk";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
@@ -11,35 +11,46 @@ const VERCEL_TOKEN = process.env.VERCEL_TOKEN || "";
 const VERCEL_TEAM_ID = process.env.VERCEL_TEAM_ID || "";
 const HAS_VERCEL = !!VERCEL_TOKEN;
 
-// Execute Vercel CLI command and return parsed JSON output
-function vercelCli(args: string, cwd?: string): string {
-  const teamFlag = VERCEL_TEAM_ID ? ` --scope ${VERCEL_TEAM_ID}` : "";
-  const cmd = `NODE_TLS_REJECT_UNAUTHORIZED=0 npx vercel ${args}${teamFlag} --token $VERCEL_TOKEN`;
-  return execSync(cmd, {
-    encoding: "utf-8",
-    cwd: cwd || process.cwd(),
-    timeout: 60000,
-    env: process.env,
-  }).trim();
-}
+const anthropic = process.env.ANTHROPIC_API_KEY
+  ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+  : null;
+const API_BASE_URL = process.env.API_BASE_URL || "http://localhost:5000";
 
-// Use curl for Vercel REST API calls (goes through HTTPS_PROXY properly)
-function vercelApi(method: string, apiPath: string, body?: unknown): unknown {
+// Native fetch wrapper for Vercel REST API
+async function vercelFetch(method: string, apiPath: string, body?: unknown): Promise<unknown> {
   const teamParam = VERCEL_TEAM_ID ? (apiPath.includes("?") ? `&teamId=${VERCEL_TEAM_ID}` : `?teamId=${VERCEL_TEAM_ID}`) : "";
   const url = `https://api.vercel.com${apiPath}${teamParam}`;
-  const bodyFlag = body ? `-d '${JSON.stringify(body).replace(/'/g, "'\\''")}' ` : "";
-  const cmd = `curl -sk -X ${method} ${bodyFlag}-H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" "${url}"`;
-  const out = execSync(cmd, { encoding: "utf-8", timeout: 30000, env: process.env }).trim();
-  try { return JSON.parse(out); } catch { return out; }
+  const res = await fetch(url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${VERCEL_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  try { return JSON.parse(text); } catch { return text; }
 }
 
-// Upload file to Vercel using curl
-function vercelUploadFile(filePath: string): string {
+// Upload file to Vercel using native fetch
+async function vercelUploadFile(filePath: string): Promise<string> {
   const content = fs.readFileSync(filePath);
   const sha = crypto.createHash("sha1").update(content).digest("hex");
   const teamParam = VERCEL_TEAM_ID ? `?teamId=${VERCEL_TEAM_ID}` : "";
-  const cmd = `curl -sk -X POST --data-binary @${filePath} -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/octet-stream" -H "x-vercel-digest: ${sha}" "https://api.vercel.com/v2/files${teamParam}"`;
-  execSync(cmd, { encoding: "utf-8", timeout: 30000, env: process.env });
+  const url = `https://api.vercel.com/v2/files${teamParam}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${VERCEL_TOKEN}`,
+      "Content-Type": "application/octet-stream",
+      "x-vercel-digest": sha,
+    },
+    body: content,
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Vercel file upload failed: ${res.status} ${errText}`);
+  }
   return sha;
 }
 
@@ -63,7 +74,7 @@ export async function registerRoutes(
   app.post("/api/niches", (req, res) => {
     const { name, description, priority, targetPersonas, knownPainPoints, complianceNotes } = req.body;
     if (!name) return res.status(400).json({ message: "Name is required" });
-    const nicheId = `niche-${String(Date.now()).slice(-6)}`;
+    const nicheId = `niche-${crypto.randomUUID().slice(0, 8)}`;
     const niche = storage.createNiche({
       nicheId,
       name,
@@ -130,8 +141,8 @@ export async function registerRoutes(
   });
 
   app.post("/api/runs", (req, res) => {
-    const { nicheId, maxArtifacts } = req.body;
-    const runId = `run-${String(Date.now()).slice(-6)}`;
+    const { nicheId, maxArtifacts, widgetTypes } = req.body;
+    const runId = `run-${crypto.randomUUID().slice(0, 8)}`;
     const run = storage.createRun({
       runId,
       nicheId: nicheId || null,
@@ -140,13 +151,50 @@ export async function registerRoutes(
       maxArtifacts: maxArtifacts || 10,
       artifactsProduced: 0,
       errorCount: 0,
+      widgetTypes: Array.isArray(widgetTypes) && widgetTypes.length > 0 ? JSON.stringify(widgetTypes) : null,
       startedAt: new Date().toISOString(),
     });
     res.status(201).json(run);
+
+    // Auto-synthesize builder skill doc in background if new memories exist since last doc
+    if (anthropic) {
+      setImmediate(async () => {
+        try {
+          const memories = storage.listMemoriesByAgent("builder-agent");
+          if (memories.length === 0) return;
+          const latestDoc = storage.getLatestSkillDocument("builder-agent");
+          const hasNewMemories = !latestDoc || memories.some(m => m.createdAt > latestDoc.createdAt);
+          if (!hasNewMemories) return;
+
+          const cycleNumber = (latestDoc?.cycleNumber ?? 0) + 1;
+          const memoriesText = memories.map(m => `[${m.lessonType || "general"}] ${m.memoryLine}`).join("\n");
+          const response = await anthropic!.messages.create({
+            model: "claude-haiku-4-5-20251001",
+            max_tokens: 1200,
+            system: `You are synthesizing widget review rejection memories into a concise skill document for a builder agent.
+Output ONLY valid JSON in this exact schema, no markdown fences:
+{"summary":"<2 sentences about what this agent has learned>","lessons":["<lesson 1>","<lesson 2>","<lesson 3>"],"avoidPatterns":["<anti-pattern 1>","<anti-pattern 2>"],"rules":["<rule 1>","<rule 2>","<rule 3>"],"stackNotes":"<technical notes about what works>"}`,
+            messages: [{ role: "user", content: `Synthesize these ${memories.length} memories from cycle ${cycleNumber}:\n\n${memoriesText}` }],
+          });
+          const raw = response.content[0]?.type === "text" ? response.content[0].text.trim() : null;
+          if (raw) {
+            JSON.parse(raw); // validate before storing
+            storage.createSkillDocument({ agentName: "builder-agent", cycleNumber, content: raw, createdAt: new Date().toISOString() });
+          }
+        } catch {
+          // Background synthesis failure is non-fatal
+        }
+      });
+    }
   });
 
   app.patch("/api/runs/:id", (req, res) => {
-    const run = storage.updateRun(req.params.id, req.body);
+    const ALLOWED = ["status", "currentStage", "maxArtifacts", "artifactsProduced", "errorCount", "completedAt"];
+    const updates: Record<string, unknown> = {};
+    for (const key of ALLOWED) {
+      if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
+    const run = storage.updateRun(req.params.id, updates as any);
     if (!run) return res.status(404).json({ message: "Run not found" });
     res.json(run);
   });
@@ -218,7 +266,12 @@ export async function registerRoutes(
   });
 
   app.patch("/api/artifacts/:id", (req, res) => {
-    const artifact = storage.updateArtifact(req.params.id, req.body);
+    const ALLOWED = ["status", "title", "description", "buildTimeMinutes", "resonanceHypothesis", "gateMode", "deployUrl", "previewUrl"];
+    const updates: Record<string, unknown> = {};
+    for (const key of ALLOWED) {
+      if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
+    const artifact = storage.updateArtifact(req.params.id, updates as any);
     if (!artifact) return res.status(404).json({ message: "Artifact not found" });
     res.json(artifact);
   });
@@ -334,6 +387,50 @@ export async function registerRoutes(
     res.json(doc);
   });
 
+  app.post("/api/skills/:agent/synthesize", async (req, res) => {
+    if (!anthropic) {
+      return res.status(503).json({ message: "AI features not configured. Set ANTHROPIC_API_KEY." });
+    }
+    const { agent } = req.params;
+    const memories = storage.listMemoriesByAgent(agent);
+    if (memories.length === 0) {
+      return res.status(400).json({ message: `No memories found for agent: ${agent}` });
+    }
+    const latestDoc = storage.getLatestSkillDocument(agent);
+    const cycleNumber = (latestDoc?.cycleNumber ?? 0) + 1;
+    const memoriesText = memories
+      .map(m => `[${m.lessonType || "general"}] ${m.memoryLine}`)
+      .join("\n");
+
+    try {
+      const response = await anthropic.messages.create({
+        model: "claude-haiku-4-5-20251001",
+        max_tokens: 1200,
+        system: `You are synthesizing widget review rejection memories into a concise skill document for a builder agent.
+Output ONLY valid JSON in this exact schema, no markdown fences:
+{"summary":"<2 sentences about what this agent has learned>","lessons":["<lesson 1>","<lesson 2>","<lesson 3>"],"avoidPatterns":["<anti-pattern 1>","<anti-pattern 2>"],"rules":["<rule 1>","<rule 2>","<rule 3>"],"stackNotes":"<technical notes about what works>"}`,
+        messages: [{
+          role: "user",
+          content: `Synthesize these ${memories.length} memories from cycle ${cycleNumber} into a skill document:\n\n${memoriesText}`,
+        }],
+      });
+
+      const raw = response.content[0]?.type === "text" ? response.content[0].text.trim() : "{}";
+      // Validate it parses as JSON before storing
+      JSON.parse(raw);
+
+      const doc = storage.createSkillDocument({
+        agentName: agent,
+        cycleNumber,
+        content: raw,
+        createdAt: new Date().toISOString(),
+      });
+      res.status(201).json(doc);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || "Synthesis failed" });
+    }
+  });
+
   // === Deployments ===
   app.get("/api/deployments", (req, res) => {
     const { artifactId } = req.query;
@@ -385,13 +482,13 @@ export async function registerRoutes(
           fs.writeFileSync(htmlPath, htmlContent, "utf-8");
 
           // Upload the file to Vercel
-          const sha = vercelUploadFile(htmlPath);
+          const sha = await vercelUploadFile(htmlPath);
           const fileSize = fs.statSync(htmlPath).size;
 
           storage.updateDeployment(deployment.id, { status: "building" } as any);
 
-          // Create deployment via Vercel REST API (using curl which respects HTTPS_PROXY)
-          const deployResult = vercelApi("POST", "/v13/deployments", {
+          // Create deployment via Vercel REST API
+          const deployResult = await vercelFetch("POST", "/v13/deployments", {
             name: projectName,
             target: "production",
             projectSettings: { framework: null },
@@ -438,7 +535,7 @@ export async function registerRoutes(
           // Disable deployment protection so the page is publicly accessible
           if (vercelProjectId) {
             try {
-              vercelApi("PATCH", `/v9/projects/${vercelProjectId}`, {
+              await vercelFetch("PATCH", `/v9/projects/${vercelProjectId}`, {
                 ssoProtection: null,
                 passwordProtection: null,
               });
@@ -467,12 +564,12 @@ export async function registerRoutes(
   });
 
   // Check Vercel connection status
-  app.get("/api/vercel/status", (_req, res) => {
+  app.get("/api/vercel/status", async (_req, res) => {
     if (!HAS_VERCEL) {
       return res.json({ connected: false, reason: "No VERCEL_TOKEN configured" });
     }
     try {
-      const user = vercelApi("GET", "/v2/user") as any;
+      const user = await vercelFetch("GET", "/v2/user") as any;
       if (user.user) {
         return res.json({
           connected: true,
@@ -489,9 +586,9 @@ export async function registerRoutes(
   });
 
   // List Vercel projects
-  app.get("/api/vercel/projects", (_req, res) => {
+  app.get("/api/vercel/projects", async (_req, res) => {
     try {
-      const data = vercelApi("GET", "/v9/projects?limit=100") as any;
+      const data = await vercelFetch("GET", "/v9/projects?limit=100") as any;
       const projects = (data.projects || []).map((p: any) => ({
         id: p.id,
         name: p.name,
@@ -516,14 +613,83 @@ export async function registerRoutes(
     res.json(performance);
   });
 
+  // === AI Proxy ===
+  app.post("/api/ai/complete", async (req, res) => {
+    if (!anthropic) {
+      return res.status(503).json({ message: "AI features not configured. Set ANTHROPIC_API_KEY." });
+    }
+    const { prompt, systemPrompt, maxTokens } = req.body;
+    if (!prompt || typeof prompt !== "string") {
+      return res.status(400).json({ message: "prompt is required" });
+    }
+    if (prompt.length > 4000) {
+      return res.status(400).json({ message: "prompt must be under 4000 characters" });
+    }
+    try {
+      const message = await anthropic.messages.create({
+        model: "claude-haiku-4-5-20251001",
+        max_tokens: Math.min(Number(maxTokens) || 1000, 4000),
+        system: systemPrompt || undefined,
+        messages: [{ role: "user", content: prompt }],
+      });
+      const content = message.content[0]?.type === "text" ? message.content[0].text : "";
+      res.json({ content });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || "AI completion failed" });
+    }
+  });
+
+  // === Leads ===
+  app.post("/api/leads", (req, res) => {
+    const { email, name, company, artifactId, transcript } = req.body;
+    if (!email || !email.includes("@")) {
+      return res.status(400).json({ message: "Valid email is required" });
+    }
+    const lead = storage.createLead({
+      leadId: crypto.randomUUID(),
+      artifactId: artifactId || null,
+      email,
+      name: name || null,
+      company: company || null,
+      transcript: transcript ? JSON.stringify(transcript) : null,
+      capturedAt: new Date().toISOString(),
+    });
+    res.status(201).json(lead);
+  });
+
+  app.get("/api/leads", (_req, res) => {
+    const list = storage.listLeads();
+    res.json(list);
+  });
+
+  // === Events ===
+  app.post("/api/events", (req, res) => {
+    const { artifactId, event, data, ts } = req.body;
+    if (!event) return res.status(400).json({ message: "event is required" });
+    storage.createEvent({
+      artifactId: artifactId || null,
+      event,
+      data: data ? JSON.stringify(data) : null,
+      ts: ts || Date.now(),
+      createdAt: new Date().toISOString(),
+    });
+    res.status(201).json({ ok: true });
+  });
+
   return httpServer;
 }
 
 // Generate a functional lead magnet HTML page for an artifact
-function generateArtifactHtml(artifact: { title: string; description?: string | null; niche?: string | null; artifactType?: string | null; slug?: string | null; resonanceHypothesis?: string | null }): string {
+function generateArtifactHtml(artifact: { title: string; description?: string | null; niche?: string | null; artifactType?: string | null; slug?: string | null; artifactId?: string | null; resonanceHypothesis?: string | null }): string {
   const slug = artifact.slug || "";
+  const type = (artifact.artifactType || "").toLowerCase();
 
-  // Route to specific generators based on slug/type
+  // Route by explicit artifactType first (new AI widget types)
+  if (type === "ai-chat") return generateAiChatWidget(artifact);
+  if (type === "ai-scorer") return generateAiScorerWidget(artifact);
+  if (type === "ai-simulator") return generateAiSimulatorWidget(artifact);
+
+  // Legacy slug-based routing (calculator/assessment types)
   if (slug.includes("acquisition-calculator") || slug.includes("cost-calculator")) {
     return generateAcquisitionCalculator(artifact);
   }
@@ -607,23 +773,50 @@ const LEAD_FORM_HTML = `
   <script>
   function captureLead() {
     var email = document.getElementById('lead-email').value;
-    if (email && email.includes('@')) {
+    if (!email || !email.includes('@')) return;
+    var btn = document.querySelector('#lead-form .btn');
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+    fetch('/api/leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, artifactId: window.__ARTIFACT_ID__ || null })
+    }).then(function() {
       document.getElementById('lead-form').querySelector('.input-row').classList.add('hidden');
       document.getElementById('lead-form').querySelector('p').classList.add('hidden');
       document.getElementById('lead-success').classList.remove('hidden');
       document.getElementById('lead-form').querySelector('h3').textContent = 'Report sent!';
-      // In production, this would POST to your CRM/email service
-      console.log('Lead captured:', email);
-    }
+    }).catch(function() {
+      btn.disabled = false;
+      btn.textContent = 'Send Report';
+    });
   }
   </script>
 `;
 
+const ANALYTICS_SCRIPT = `<script>
+(function() {
+  var _aid = window.__ARTIFACT_ID__ || '';
+  var _base = window.__API_BASE__ || '';
+  function trackEvent(event, data) {
+    if (!_aid) return;
+    fetch(_base + '/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ artifactId: _aid, event: event, data: data || {}, ts: Date.now() })
+    }).catch(function() {});
+  }
+  window.trackEvent = trackEvent;
+  trackEvent('widget_start', {});
+})();
+</script>`;
+
 function wrapPage(title: string, typeLabel: string, body: string): string {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${title} | NAITIVE</title><style>${BASE_STYLES}</style></head><body>
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${title} | NAITIVE</title><style>${BASE_STYLES}</style><script>window.__API_BASE__="${API_BASE_URL}";</script></head><body>
 <div class="header"><span class="logo">NAITIVE</span><span class="badge">${typeLabel}</span></div>
 ${body}
 ${FOOTER_HTML}
+${ANALYTICS_SCRIPT}
 </body></html>`;
 }
 
@@ -936,4 +1129,453 @@ function generateDefaultLeadMagnet(artifact: any): string {
   </div>
   ${LEAD_FORM_HTML}
 </div>`);
+}
+
+function generateAiChatWidget(artifact: any): string {
+  const systemPrompt = artifact.resonanceHypothesis
+    ? `You are an expert AI advisor. Context about this tool: ${artifact.resonanceHypothesis}. Answer questions concisely and practically. After 2-3 exchanges, naturally mention that you can provide a more detailed assessment if the user shares their email.`
+    : "You are a helpful AI advisor. Answer questions concisely and practically. Provide real, actionable insights.";
+
+  const builderSkill = storage.getLatestSkillDocument("builder-agent");
+  const finalSystemPrompt = builderSkill?.content
+    ? (() => {
+        try {
+          const doc = JSON.parse(builderSkill.content);
+          const constraints = [
+            ...(doc.rules || []),
+            ...(doc.avoidPatterns || []),
+          ].slice(0, 5).join("; ");
+          return constraints ? `${systemPrompt}\n\nLEARNED QUALITY RULES: ${constraints}` : systemPrompt;
+        } catch { return systemPrompt; }
+      })()
+    : systemPrompt;
+
+  const starterPrompts = [
+    "How can AI improve my business operations?",
+    "What's the ROI of implementing AI?",
+    "Where should I start with AI adoption?",
+  ];
+
+  return wrapPage(artifact.title, "AI Chat", `
+<div class="hero">
+  <h1>${artifact.title}</h1>
+  <p>${artifact.description || "Ask me anything about AI for your business — get instant, expert answers."}</p>
+</div>
+<div class="main">
+  <div class="card" style="padding:0;">
+    <div id="chat-messages" style="height:360px;overflow-y:auto;padding:1.5rem;display:flex;flex-direction:column;gap:0.75rem;">
+      <div class="msg ai-msg" style="background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2);border-radius:0.75rem 0.75rem 0.75rem 0;padding:0.75rem 1rem;max-width:85%;font-size:0.875rem;line-height:1.5;">
+        Hi! I'm your AI advisor. Ask me anything about AI for your business, or pick a starter question below.
+      </div>
+    </div>
+    <div id="starters" style="padding:0 1.5rem 1rem;display:flex;flex-wrap:wrap;gap:0.5rem;">
+      ${starterPrompts.map(p => `<button class="btn btn-outline" onclick="sendMessage('${p.replace(/'/g, "\\'")}')" style="font-size:0.75rem;padding:0.4rem 0.75rem;width:auto;">${p}</button>`).join('')}
+    </div>
+    <div id="lead-gate" class="hidden" style="padding:0 1.5rem 1.5rem;">
+      <div class="lead-form" style="margin-top:0;">
+        <h3>Continue the conversation</h3>
+        <p>Enter your email to keep chatting and get a personalized AI strategy summary.</p>
+        <div class="input-row">
+          <input type="email" id="gate-email" placeholder="your@company.com" style="padding:0.6rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;outline:none;">
+          <button class="btn" onclick="unlockChat()">Continue</button>
+        </div>
+      </div>
+    </div>
+    <div id="input-area" style="padding:0 1.5rem 1.5rem;display:flex;gap:0.5rem;">
+      <input type="text" id="user-input" placeholder="Ask anything about AI for your business..." style="flex:1;padding:0.6rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;outline:none;" onkeypress="if(event.key==='Enter')sendFromInput()">
+      <button class="btn" id="send-btn" onclick="sendFromInput()" style="width:auto;padding:0.6rem 1rem;">Send</button>
+    </div>
+  </div>
+</div>
+<script>
+var msgCount = 0;
+var gated = false;
+var transcript = [];
+var SYSTEM = ${JSON.stringify(finalSystemPrompt)};
+var API_BASE = "${API_BASE_URL}";
+var ARTIFACT_ID = "${artifact.artifactId || ''}";
+window.__ARTIFACT_ID__ = ARTIFACT_ID;
+
+function appendMsg(text, role) {
+  var el = document.getElementById('chat-messages');
+  var div = document.createElement('div');
+  div.className = 'msg ' + (role === 'user' ? 'user-msg' : 'ai-msg');
+  div.style.cssText = role === 'user'
+    ? 'background:rgba(124,58,237,0.2);border:1px solid rgba(124,58,237,0.3);border-radius:0.75rem 0.75rem 0 0.75rem;padding:0.75rem 1rem;max-width:85%;align-self:flex-end;font-size:0.875rem;line-height:1.5;'
+    : 'background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2);border-radius:0.75rem 0.75rem 0.75rem 0;padding:0.75rem 1rem;max-width:85%;font-size:0.875rem;line-height:1.5;white-space:pre-wrap;';
+  div.textContent = text;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+}
+
+function showTyping() {
+  var el = document.getElementById('chat-messages');
+  var div = document.createElement('div');
+  div.id = 'typing-indicator';
+  div.style.cssText = 'background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2);border-radius:0.75rem;padding:0.75rem 1rem;max-width:80px;font-size:0.875rem;color:var(--muted);';
+  div.textContent = '...';
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+}
+
+function removeTyping() {
+  var t = document.getElementById('typing-indicator');
+  if (t) t.remove();
+}
+
+function sendMessage(text) {
+  if (!text.trim() || document.getElementById('send-btn').disabled) return;
+  document.getElementById('starters').style.display = 'none';
+
+  if (msgCount >= 5 && !gated) {
+    document.getElementById('lead-gate').classList.remove('hidden');
+    document.getElementById('input-area').style.display = 'none';
+    return;
+  }
+
+  appendMsg(text, 'user');
+  transcript.push({ role: 'user', content: text });
+  document.getElementById('user-input').value = '';
+  document.getElementById('send-btn').disabled = true;
+  showTyping();
+  msgCount++;
+
+  fetch(API_BASE + '/api/ai/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: text, systemPrompt: SYSTEM, maxTokens: 500 })
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    removeTyping();
+    var reply = data.content || 'I encountered an issue. Please try again.';
+    appendMsg(reply, 'ai');
+    transcript.push({ role: 'assistant', content: reply });
+    document.getElementById('send-btn').disabled = false;
+  }).catch(function() {
+    removeTyping();
+    appendMsg('Connection error. Please try again.', 'ai');
+    document.getElementById('send-btn').disabled = false;
+  });
+
+  if (msgCount >= 5 && !gated) {
+    setTimeout(function() {
+      document.getElementById('lead-gate').classList.remove('hidden');
+      document.getElementById('input-area').style.display = 'none';
+    }, 2000);
+  }
+}
+
+function sendFromInput() {
+  sendMessage(document.getElementById('user-input').value.trim());
+}
+
+function unlockChat() {
+  var email = document.getElementById('gate-email').value;
+  if (!email || !email.includes('@')) return;
+  gated = true;
+  fetch('/api/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email, artifactId: ARTIFACT_ID, transcript: transcript })
+  }).catch(function() {});
+  document.getElementById('lead-gate').classList.add('hidden');
+  document.getElementById('input-area').style.display = 'flex';
+}
+</script>`);
+}
+
+function generateAiScorerWidget(artifact: any): string {
+  const inputLabel = artifact.description?.includes("email") ? "email copy"
+    : artifact.description?.includes("sales") ? "sales pitch"
+    : artifact.description?.includes("script") ? "support script"
+    : "content";
+
+  const systemPrompt = `You are an expert analyst. Score the following ${inputLabel} on a scale of 0-100.
+Respond ONLY with valid JSON in this exact format:
+{"score": <number 0-100>, "grade": "<A/B/C/D/F>", "top3_issues": ["<issue1>", "<issue2>", "<issue3>"], "quick_fix": "<one actionable improvement>", "rewrite_example": "<improved version of the first sentence or key phrase>"}
+Be honest — most content scores 45-70. Be specific about issues.`;
+
+  const builderSkill = storage.getLatestSkillDocument("builder-agent");
+  const finalSystemPrompt = builderSkill?.content
+    ? (() => {
+        try {
+          const doc = JSON.parse(builderSkill.content);
+          const constraints = [...(doc.rules || []), ...(doc.avoidPatterns || [])].slice(0, 5).join("; ");
+          return constraints ? `${systemPrompt}\n\nLEARNED QUALITY RULES: ${constraints}` : systemPrompt;
+        } catch { return systemPrompt; }
+      })()
+    : systemPrompt;
+
+  return wrapPage(artifact.title, "AI Scorer", `
+<div class="hero">
+  <h1>${artifact.title}</h1>
+  <p>${artifact.description || `Paste your ${inputLabel} below and get an instant AI-powered score with specific improvement tips.`}</p>
+</div>
+<div class="main">
+  <div class="card">
+    <h3>Paste Your ${inputLabel.charAt(0).toUpperCase() + inputLabel.slice(1)}</h3>
+    <div class="form-group">
+      <textarea id="user-content" placeholder="Paste your ${inputLabel} here..." rows="8" style="width:100%;padding:0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;resize:vertical;outline:none;font-family:inherit;"></textarea>
+    </div>
+    <button class="btn" id="score-btn" onclick="scoreContent()">Score My ${inputLabel.charAt(0).toUpperCase() + inputLabel.slice(1)} →</button>
+  </div>
+
+  <div id="results-section" class="hidden">
+    <div class="card" style="text-align:center;">
+      <div style="margin-bottom:1rem;">
+        <div id="score-circle" style="width:100px;height:100px;border-radius:50%;border:6px solid var(--accent);display:flex;align-items:center;justify-content:center;margin:0 auto 0.75rem;flex-direction:column;">
+          <span id="score-num" style="font-size:2rem;font-weight:700;"></span>
+          <span id="score-grade" style="font-size:0.75rem;color:var(--muted);font-weight:600;"></span>
+        </div>
+        <div style="font-size:0.8rem;color:var(--muted);">AI Score / 100</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Top Issues Found</h3>
+      <div id="issues-list" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
+    </div>
+
+    <div class="card">
+      <h3>Quick Win</h3>
+      <p id="quick-fix" style="font-size:0.875rem;line-height:1.6;color:var(--muted);"></p>
+    </div>
+
+    <div class="card" id="rewrite-card" style="display:none;">
+      <h3>AI Rewrite Example</h3>
+      <p id="rewrite-example" style="font-size:0.875rem;line-height:1.6;color:var(--success);font-style:italic;"></p>
+    </div>
+
+    <div class="lead-form" id="rewrite-gate">
+      <h3>Get the Full Rewrite</h3>
+      <p>Enter your email to unlock the complete AI-rewritten version with all improvements applied.</p>
+      <div class="input-row">
+        <input type="email" id="gate-email" placeholder="your@company.com" style="padding:0.6rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;outline:none;">
+        <button class="btn" onclick="unlockRewrite()">Unlock Rewrite</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+var rewriteText = '';
+var API_BASE = "${API_BASE_URL}";
+var ARTIFACT_ID = "${artifact.artifactId || ''}";
+window.__ARTIFACT_ID__ = ARTIFACT_ID;
+var SYSTEM = ${JSON.stringify(finalSystemPrompt)};
+
+function scoreContent() {
+  var content = document.getElementById('user-content').value.trim();
+  if (content.length < 20) { alert('Please paste at least 20 characters to score.'); return; }
+  var btn = document.getElementById('score-btn');
+  btn.disabled = true;
+  btn.textContent = 'Analyzing...';
+
+  fetch(API_BASE + '/api/ai/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: content, systemPrompt: SYSTEM, maxTokens: 600 })
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    try {
+      var jsonStr = data.content.match(/\\{[\\s\\S]*\\}/)?.[0] || data.content;
+      var result = JSON.parse(jsonStr);
+      displayResults(result);
+    } catch(e) {
+      btn.disabled = false;
+      btn.textContent = 'Score My Content →';
+      alert('Could not parse AI response. Please try again.');
+    }
+  }).catch(function() {
+    btn.disabled = false;
+    btn.textContent = 'Score My Content →';
+    alert('Connection error. Please try again.');
+  });
+}
+
+function displayResults(result) {
+  document.getElementById('results-section').classList.remove('hidden');
+  document.getElementById('score-num').textContent = result.score || '—';
+  document.getElementById('score-grade').textContent = result.grade || '';
+  var circle = document.getElementById('score-circle');
+  var score = result.score || 0;
+  var color = score >= 80 ? 'var(--success)' : score >= 60 ? 'var(--warning)' : 'var(--danger)';
+  circle.style.borderColor = color;
+  document.getElementById('score-num').style.color = color;
+
+  var issuesList = document.getElementById('issues-list');
+  (result.top3_issues || []).forEach(function(issue, i) {
+    var el = document.createElement('div');
+    el.style.cssText = 'background:var(--bg);border:1px solid var(--border);border-radius:0.4rem;padding:0.6rem 0.75rem;font-size:0.8rem;display:flex;gap:0.5rem;align-items:flex-start;';
+    el.innerHTML = '<span style="color:var(--warning);font-weight:700;">' + (i+1) + '.</span> <span style="color:var(--muted);">' + issue + '</span>';
+    issuesList.appendChild(el);
+  });
+
+  document.getElementById('quick-fix').textContent = result.quick_fix || '';
+  rewriteText = result.rewrite_example || '';
+  document.getElementById('score-btn').textContent = 'Score Again';
+  document.getElementById('score-btn').disabled = false;
+  document.getElementById('results-section').scrollIntoView({ behavior: 'smooth' });
+}
+
+function unlockRewrite() {
+  var email = document.getElementById('gate-email').value;
+  if (!email || !email.includes('@')) return;
+  fetch('/api/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email, artifactId: ARTIFACT_ID })
+  }).catch(function() {});
+  document.getElementById('rewrite-gate').style.display = 'none';
+  document.getElementById('rewrite-card').style.display = 'block';
+  document.getElementById('rewrite-example').textContent = rewriteText;
+}
+</script>`);
+}
+
+function generateAiSimulatorWidget(artifact: any): string {
+  const systemPrompt = `You are playing two roles simultaneously for a sales/business simulation:
+1. PERSONA: Respond as a realistic skeptical prospect/customer would to the input — 2-3 sentences, natural and authentic.
+2. COACH: Provide tactical coaching advice on how to handle this response effectively — 1-2 actionable sentences.
+Respond ONLY with valid JSON: {"persona_response": "<realistic response>", "coaching_tip": "<tactical advice>", "why_it_works": "<brief explanation>"}`;
+
+  const builderSkill = storage.getLatestSkillDocument("builder-agent");
+  const finalSystemPrompt = builderSkill?.content
+    ? (() => {
+        try {
+          const doc = JSON.parse(builderSkill.content);
+          const constraints = [...(doc.rules || []), ...(doc.avoidPatterns || [])].slice(0, 5).join("; ");
+          return constraints ? `${systemPrompt}\n\nLEARNED QUALITY RULES: ${constraints}` : systemPrompt;
+        } catch { return systemPrompt; }
+      })()
+    : systemPrompt;
+
+  return wrapPage(artifact.title, "AI Simulator", `
+<div class="hero">
+  <h1>${artifact.title}</h1>
+  <p>${artifact.description || "Test your sales responses against a realistic AI prospect. See how they'd actually respond, and get instant coaching on what to say next."}</p>
+</div>
+<div class="main">
+  <div class="card">
+    <h3>Simulation Setup</h3>
+    <div class="grid-2">
+      <div class="form-group">
+        <label>Scenario Type</label>
+        <select id="scenario-type" style="width:100%;padding:0.6rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;">
+          <option value="sales-objection">Sales Objection Handler</option>
+          <option value="cold-email">Cold Email Response</option>
+          <option value="demo-pushback">Demo Pushback</option>
+          <option value="pricing-negotiation">Pricing Negotiation</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Prospect Type</label>
+        <select id="prospect-type" style="width:100%;padding:0.6rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;">
+          <option value="skeptical-cfo">Skeptical CFO</option>
+          <option value="busy-ceo">Busy CEO</option>
+          <option value="technical-buyer">Technical Buyer</option>
+          <option value="status-quo-manager">Status Quo Manager</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Your Message / Pitch</label>
+      <textarea id="user-pitch" placeholder="Type what you would say to the prospect..." rows="4" style="width:100%;padding:0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;resize:vertical;outline:none;font-family:inherit;"></textarea>
+    </div>
+    <button class="btn" id="sim-btn" onclick="runSimulation()">Run Simulation →</button>
+  </div>
+
+  <div id="sim-count-msg" style="text-align:center;font-size:0.75rem;color:var(--muted);margin-bottom:1rem;display:none;">
+    Simulations used: <span id="sim-count">0</span>/3 free
+  </div>
+
+  <div id="simulation-results" class="hidden">
+    <div class="grid-2">
+      <div class="card" style="background:rgba(239,68,68,0.05);border-color:rgba(239,68,68,0.2);">
+        <h3 style="color:var(--danger);font-size:0.75rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.75rem;">Prospect Response</h3>
+        <p id="persona-response" style="font-size:0.875rem;line-height:1.6;color:var(--text);font-style:italic;"></p>
+      </div>
+      <div class="card" style="background:rgba(16,185,129,0.05);border-color:rgba(16,185,129,0.2);">
+        <h3 style="color:var(--success);font-size:0.75rem;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.75rem;">Your Coaching Tip</h3>
+        <p id="coaching-tip" style="font-size:0.875rem;line-height:1.6;color:var(--text);"></p>
+        <p id="why-it-works" style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem;font-style:italic;"></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="sim-gate" class="hidden">
+    <div class="lead-form">
+      <h3>You've used your 3 free simulations</h3>
+      <p>Enter your email to unlock unlimited simulations and get a personalized objection-handling playbook.</p>
+      <div class="input-row">
+        <input type="email" id="gate-email" placeholder="your@company.com" style="padding:0.6rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:0.5rem;color:var(--text);font-size:0.875rem;outline:none;">
+        <button class="btn" onclick="unlockSimulator()">Unlock Unlimited</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+var simCount = 0;
+var unlocked = false;
+var API_BASE = "${API_BASE_URL}";
+var ARTIFACT_ID = "${artifact.artifactId || ''}";
+window.__ARTIFACT_ID__ = ARTIFACT_ID;
+var SYSTEM = ${JSON.stringify(finalSystemPrompt)};
+
+function runSimulation() {
+  var pitch = document.getElementById('user-pitch').value.trim();
+  if (pitch.length < 10) { alert('Please enter your message first.'); return; }
+
+  if (simCount >= 3 && !unlocked) {
+    document.getElementById('sim-gate').classList.remove('hidden');
+    return;
+  }
+
+  var btn = document.getElementById('sim-btn');
+  btn.disabled = true;
+  btn.textContent = 'Simulating...';
+
+  var scenarioType = document.getElementById('scenario-type').value;
+  var prospectType = document.getElementById('prospect-type').value;
+  var prompt = 'Scenario: ' + scenarioType + '\\nProspect type: ' + prospectType + '\\nSalesperson says: ' + pitch;
+
+  fetch(API_BASE + '/api/ai/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: prompt, systemPrompt: SYSTEM, maxTokens: 400 })
+  }).then(function(r) { return r.json(); }).then(function(data) {
+    try {
+      var jsonStr = data.content.match(/\\{[\\s\\S]*\\}/)?.[0] || data.content;
+      var result = JSON.parse(jsonStr);
+      document.getElementById('persona-response').textContent = result.persona_response || '';
+      document.getElementById('coaching-tip').textContent = result.coaching_tip || '';
+      document.getElementById('why-it-works').textContent = result.why_it_works || '';
+      document.getElementById('simulation-results').classList.remove('hidden');
+      simCount++;
+      document.getElementById('sim-count').textContent = simCount;
+      document.getElementById('sim-count-msg').style.display = 'block';
+      btn.textContent = 'Run Again →';
+      btn.disabled = false;
+      document.getElementById('simulation-results').scrollIntoView({ behavior: 'smooth' });
+    } catch(e) {
+      btn.textContent = 'Run Simulation →';
+      btn.disabled = false;
+      alert('Could not parse response. Please try again.');
+    }
+  }).catch(function() {
+    btn.textContent = 'Run Simulation →';
+    btn.disabled = false;
+    alert('Connection error. Please try again.');
+  });
+}
+
+function unlockSimulator() {
+  var email = document.getElementById('gate-email').value;
+  if (!email || !email.includes('@')) return;
+  fetch('/api/leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email, artifactId: ARTIFACT_ID })
+  }).catch(function() {});
+  unlocked = true;
+  document.getElementById('sim-gate').classList.add('hidden');
+}
+</script>`);
 }

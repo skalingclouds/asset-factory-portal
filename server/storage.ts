@@ -7,6 +7,8 @@ import {
   type AgentMemory, type InsertAgentMemory, agentMemories,
   type SkillDocument, type InsertSkillDocument, skillDocuments,
   type Deployment, type InsertDeployment, deployments,
+  type Lead, type InsertLead, leads,
+  type Event, type InsertEvent, events,
 } from "@shared/schema";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
@@ -66,6 +68,13 @@ export interface IStorage {
   getLatestDeployment(artifactId: string): Deployment | undefined;
   createDeployment(deployment: InsertDeployment): Deployment;
   updateDeployment(id: number, data: Partial<InsertDeployment>): Deployment | undefined;
+
+  // Leads
+  createLead(lead: InsertLead): Lead;
+  listLeads(artifactId?: string): Lead[];
+
+  // Events
+  createEvent(event: InsertEvent): Event;
 
   // Analytics
   getFactoryMetrics(): {
@@ -261,6 +270,23 @@ export class DatabaseStorage implements IStorage {
 
   updateDeployment(id: number, data: Partial<InsertDeployment>): Deployment | undefined {
     return db.update(deployments).set(data).where(eq(deployments.id, id)).returning().get();
+  }
+
+  // Leads
+  createLead(lead: InsertLead): Lead {
+    return db.insert(leads).values(lead).returning().get();
+  }
+
+  listLeads(artifactId?: string): Lead[] {
+    if (artifactId) {
+      return db.select().from(leads).where(eq(leads.artifactId, artifactId)).all();
+    }
+    return db.select().from(leads).orderBy(desc(leads.capturedAt)).all();
+  }
+
+  // Events
+  createEvent(event: InsertEvent): Event {
+    return db.insert(events).values(event).returning().get();
   }
 
   // Analytics

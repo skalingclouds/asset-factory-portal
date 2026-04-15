@@ -17,7 +17,7 @@ import PageHeader from "@/components/PageHeader";
 import { formatRelativeTime } from "@/lib/utils";
 import { Link } from "wouter";
 import { Timer, Package, ExternalLink, Rocket } from "lucide-react";
-import type { Artifact } from "@shared/schema";
+import type { Artifact, Niche } from "@shared/schema";
 
 export default function ArtifactsList() {
   const [nicheFilter, setNicheFilter] = useState<string>("all");
@@ -31,6 +31,14 @@ export default function ArtifactsList() {
 
   const qs = queryParams.toString();
   const url = `/api/artifacts${qs ? `?${qs}` : ""}`;
+
+  const { data: niches } = useQuery<Niche[]>({
+    queryKey: ["/api/niches"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", "/api/niches");
+      return res.json();
+    },
+  });
 
   const { data: artifacts, isLoading } = useQuery<Artifact[]>({
     queryKey: ["/api/artifacts", nicheFilter, typeFilter, statusFilter],
@@ -52,9 +60,9 @@ export default function ArtifactsList() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Niches</SelectItem>
-            <SelectItem value="niche-001">Dental</SelectItem>
-            <SelectItem value="niche-002">HVAC</SelectItem>
-            <SelectItem value="niche-003">Legal</SelectItem>
+            {(niches || []).map((niche) => (
+              <SelectItem key={niche.nicheId} value={niche.nicheId}>{niche.name}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
 

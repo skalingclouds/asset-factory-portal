@@ -48,6 +48,7 @@ export const runs = sqliteTable("runs", {
   maxArtifacts: integer("max_artifacts").default(10),
   artifactsProduced: integer("artifacts_produced").default(0),
   errorCount: integer("error_count").default(0),
+  widgetTypes: text("widget_types"),
   startedAt: text("started_at").notNull(),
   completedAt: text("completed_at"),
 });
@@ -67,6 +68,7 @@ export const artifacts = sqliteTable("artifacts", {
   previewUrl: text("preview_url"),
   version: integer("version").default(1),
   buildTimeMinutes: real("build_time_minutes"),
+  gateMode: text("gate_mode").default("soft_gate"),
   resonanceHypothesis: text("resonance_hypothesis"),
   createdAt: text("created_at").notNull(),
 });
@@ -114,6 +116,26 @@ export const deployments = sqliteTable("deployments", {
   completedAt: text("completed_at"),
 });
 
+export const leads = sqliteTable("leads", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  leadId: text("lead_id").notNull().unique(),
+  artifactId: text("artifact_id"),
+  email: text("email").notNull(),
+  name: text("name"),
+  company: text("company"),
+  transcript: text("transcript"),
+  capturedAt: text("captured_at").notNull(),
+});
+
+export const events = sqliteTable("events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  artifactId: text("artifact_id"),
+  event: text("event").notNull(),
+  data: text("data"),
+  ts: integer("ts"),
+  createdAt: text("created_at").notNull(),
+});
+
 // Insert schemas
 export const insertNicheSchema = createInsertSchema(niches).omit({ id: true });
 export const insertIdeaSchema = createInsertSchema(ideas).omit({ id: true });
@@ -123,6 +145,8 @@ export const insertReviewSchema = createInsertSchema(reviews).omit({ id: true })
 export const insertAgentMemorySchema = createInsertSchema(agentMemories).omit({ id: true });
 export const insertSkillDocumentSchema = createInsertSchema(skillDocuments).omit({ id: true });
 export const insertDeploymentSchema = createInsertSchema(deployments).omit({ id: true });
+export const insertLeadSchema = createInsertSchema(leads).omit({ id: true });
+export const insertEventSchema = createInsertSchema(events).omit({ id: true });
 
 // Types
 export type InsertNiche = z.infer<typeof insertNicheSchema>;
@@ -148,3 +172,9 @@ export type SkillDocument = typeof skillDocuments.$inferSelect;
 
 export type InsertDeployment = z.infer<typeof insertDeploymentSchema>;
 export type Deployment = typeof deployments.$inferSelect;
+
+export type InsertLead = z.infer<typeof insertLeadSchema>;
+export type Lead = typeof leads.$inferSelect;
+
+export type InsertEvent = z.infer<typeof insertEventSchema>;
+export type Event = typeof events.$inferSelect;
