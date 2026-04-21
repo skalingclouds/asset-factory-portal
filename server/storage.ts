@@ -9,6 +9,7 @@ import {
   type Deployment, type InsertDeployment, deployments,
   type Lead, type InsertLead, leads,
   type Event, type InsertEvent, events,
+  type Feedback, type InsertFeedback, feedback,
 } from "@shared/schema";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
@@ -75,6 +76,11 @@ export interface IStorage {
 
   // Events
   createEvent(event: InsertEvent): Event;
+
+  // Feedback
+  createFeedback(f: InsertFeedback): Feedback;
+  listFeedbackByArtifactId(artifactId: string): Feedback[];
+  listAllFeedback(): Feedback[];
 
   // Analytics
   getFactoryMetrics(): {
@@ -287,6 +293,24 @@ export class DatabaseStorage implements IStorage {
   // Events
   createEvent(event: InsertEvent): Event {
     return db.insert(events).values(event).returning().get();
+  }
+
+  // Feedback
+  createFeedback(f: InsertFeedback): Feedback {
+    return db.insert(feedback).values(f).returning().get();
+  }
+
+  listFeedbackByArtifactId(artifactId: string): Feedback[] {
+    return db
+      .select()
+      .from(feedback)
+      .where(eq(feedback.artifactId, artifactId))
+      .orderBy(desc(feedback.id))
+      .all();
+  }
+
+  listAllFeedback(): Feedback[] {
+    return db.select().from(feedback).orderBy(desc(feedback.id)).all();
   }
 
   // Analytics

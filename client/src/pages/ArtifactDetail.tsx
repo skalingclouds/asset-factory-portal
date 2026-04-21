@@ -17,8 +17,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Timer, CheckCircle, XCircle, AlertTriangle, Rocket, ExternalLink, Loader2, Cloud, CloudOff, Settings } from "lucide-react";
-import type { Artifact, Review, Deployment } from "@shared/schema";
+import { ArrowLeft, Timer, CheckCircle, XCircle, AlertTriangle, Rocket, ExternalLink, Loader2, Cloud, CloudOff, Settings, Eye, MessageSquarePlus, ThumbsUp, ThumbsDown, MinusCircle } from "lucide-react";
+import type { Artifact, Review, Deployment, Feedback } from "@shared/schema";
 import { useState, useEffect } from "react";
 
 const decisionIcons: Record<string, typeof CheckCircle> = {
@@ -76,6 +76,49 @@ export default function ArtifactDetail() {
     queryFn: async () => {
       const res = await apiRequest("GET", "/api/vercel/status");
       return res.json();
+    },
+  });
+
+  const { data: feedbackList } = useQuery<Feedback[]>({
+    queryKey: ["/api/artifacts", artifactId, "feedback"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/artifacts/${artifactId}/feedback`);
+      return res.json();
+    },
+    enabled: !!artifactId,
+  });
+
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [fbMessage, setFbMessage] = useState("");
+  const [fbSentiment, setFbSentiment] = useState<"positive" | "negative" | "mixed">("mixed");
+  const [fbCategory, setFbCategory] = useState<"rendering" | "copy" | "functionality" | "ux" | "other">("other");
+
+  const submitFeedback = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/artifacts/${artifactId}/feedback`, {
+        message: fbMessage,
+        sentiment: fbSentiment,
+        category: fbCategory,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/artifacts", artifactId, "feedback"] });
+      toast({
+        title: "Feedback recorded",
+        description: "Folded into builder-agent + qa-agent memory. Next run will use the updated skill.",
+      });
+      setFeedbackOpen(false);
+      setFbMessage("");
+      setFbSentiment("mixed");
+      setFbCategory("other");
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Failed to submit feedback",
+        description: err?.message || "Try again",
+        variant: "destructive",
+      });
     },
   });
 
@@ -154,6 +197,12 @@ export default function ArtifactDetail() {
         actions={
           isDeployed ? (
             <div className="flex items-center gap-2">
+              <a href={`/api/artifacts/${artifactId}/preview`} target="_blank" rel="noopener noreferrer">
+                <Button size="sm" variant="outline" className="border-[hsl(0_0%_20%)]" data-testid="button-preview-header">
+                  <Eye className="h-3.5 w-3.5 mr-1.5" />
+                  Preview
+                </Button>
+              </a>
               <a href={artifact.deployUrl!} target="_blank" rel="noopener noreferrer">
                 <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700" data-testid="button-view-live">
                   <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
@@ -173,26 +222,49 @@ export default function ArtifactDetail() {
               </Button>
             </div>
           ) : canDeploy ? (
-            <Button
-              size="sm"
-              onClick={handleDeployClick}
-              disabled={deployMutation.isPending}
-              className="bg-primary hover:bg-primary/90"
-              data-testid="button-deploy"
-            >
-              {deployMutation.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-              ) : (
-                <Rocket className="h-3.5 w-3.5 mr-1.5" />
-              )}
-              Deploy to Vercel
-            </Button>
+            <div className="flex items-center gap-2">
+              <a href={`/api/artifacts/${artifactId}/preview`} target="_blank" rel="noopener noreferrer">
+                <Button size="sm" variant="outline" className="border-[hsl(0_0%_20%)]" data-testid="button-preview-header">
+                  <Eye className="h-3.5 w-3.5 mr-1.5" />
+                  Preview
+                </Button>
+              </a>
+              <Button
+                size="sm"
+                onClick={handleDeployClick}
+                disabled={deployMutation.isPending}
+                className="bg-primary hover:bg-primary/90"
+                data-testid="button-deploy"
+              >
+                {deployMutation.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                ) : (
+                  <Rocket className="h-3.5 w-3.5 mr-1.5" />
+                )}
+                Deploy to Vercel
+              </Button>
+            </div>
           ) : isDeploying ? (
-            <Button size="sm" disabled className="opacity-70 cursor-not-allowed" data-testid="button-deploying">
-              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-              Deploying...
-            </Button>
-          ) : undefined
+            <div className="flex items-center gap-2">
+              <a href={`/api/artifacts/${artifactId}/preview`} target="_blank" rel="noopener noreferrer">
+                <Button size="sm" variant="outline" className="border-[hsl(0_0%_20%)]" data-testid="button-preview-header">
+                  <Eye className="h-3.5 w-3.5 mr-1.5" />
+                  Preview
+                </Button>
+              </a>
+              <Button size="sm" disabled className="opacity-70 cursor-not-allowed" data-testid="button-deploying">
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                Deploying...
+              </Button>
+            </div>
+          ) : (
+            <a href={`/api/artifacts/${artifactId}/preview`} target="_blank" rel="noopener noreferrer">
+              <Button size="sm" variant="outline" className="border-[hsl(0_0%_20%)]" data-testid="button-preview-header">
+                <Eye className="h-3.5 w-3.5 mr-1.5" />
+                Preview
+              </Button>
+            </a>
+          )
         }
       />
 
@@ -426,8 +498,8 @@ export default function ArtifactDetail() {
           )}
         </div>
 
-        {/* Review history sidebar */}
-        <div>
+        {/* Review + Feedback sidebar */}
+        <div className="space-y-6">
           <h3 className="text-sm font-semibold text-foreground mb-3">Review History</h3>
           <div className="space-y-3">
             {!reviewsList || reviewsList.length === 0 ? (
@@ -484,8 +556,167 @@ export default function ArtifactDetail() {
               })
             )}
           </div>
+
+          {/* Feedback section */}
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-foreground">User Feedback</h3>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs border-[hsl(0_0%_20%)]"
+                onClick={() => setFeedbackOpen(true)}
+                data-testid="button-open-feedback"
+              >
+                <MessageSquarePlus className="h-3 w-3 mr-1" />
+                Add
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {!feedbackList || feedbackList.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[hsl(0_0%_15%)] bg-card p-3 text-xs text-muted-foreground">
+                  No feedback yet. Your feedback feeds into the builder-agent skill doc and the next pipeline run.
+                </div>
+              ) : (
+                feedbackList.map((fb) => {
+                  const Icon =
+                    fb.sentiment === "positive"
+                      ? ThumbsUp
+                      : fb.sentiment === "negative"
+                      ? ThumbsDown
+                      : MinusCircle;
+                  const sentimentColor =
+                    fb.sentiment === "positive"
+                      ? "text-emerald-400"
+                      : fb.sentiment === "negative"
+                      ? "text-red-400"
+                      : "text-amber-400";
+                  return (
+                    <div
+                      key={fb.feedbackId}
+                      data-testid={`feedback-${fb.feedbackId}`}
+                      className="rounded-lg border border-[hsl(0_0%_10%)] bg-card p-3"
+                    >
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <Icon className={`h-3.5 w-3.5 ${sentimentColor}`} />
+                        <span className={`text-[10px] uppercase tracking-wider font-medium ${sentimentColor}`}>
+                          {fb.sentiment}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">•</span>
+                        <span className="text-[10px] text-muted-foreground capitalize">
+                          {fb.category}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground ml-auto">
+                          {formatRelativeTime(fb.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-foreground whitespace-pre-wrap">{fb.message}</p>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Feedback Dialog */}
+      <Dialog open={feedbackOpen} onOpenChange={setFeedbackOpen}>
+        <DialogContent className="bg-card border-[hsl(0_0%_10%)]">
+          <DialogHeader>
+            <DialogTitle className="text-foreground flex items-center gap-2">
+              <MessageSquarePlus className="h-4 w-4" />
+              Add Feedback
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-xs text-muted-foreground">
+              This feedback is written to builder-agent and qa-agent memory, and immediately folded into the next
+              skill document. The next pipeline run will use it.
+            </p>
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                Sentiment
+              </label>
+              <div className="flex gap-2">
+                {(["positive", "mixed", "negative"] as const).map((s) => {
+                  const Icon = s === "positive" ? ThumbsUp : s === "negative" ? ThumbsDown : MinusCircle;
+                  const active = fbSentiment === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setFbSentiment(s)}
+                      data-testid={`feedback-sentiment-${s}`}
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border text-xs font-medium capitalize transition-colors ${
+                        active
+                          ? s === "positive"
+                            ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-400"
+                            : s === "negative"
+                            ? "border-red-500/50 bg-red-500/10 text-red-400"
+                            : "border-amber-500/50 bg-amber-500/10 text-amber-400"
+                          : "border-[hsl(0_0%_15%)] text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {s}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                Category
+              </label>
+              <select
+                value={fbCategory}
+                onChange={(e) => setFbCategory(e.target.value as any)}
+                data-testid="feedback-category"
+                className="w-full px-3 py-2 rounded-md bg-background border border-[hsl(0_0%_15%)] text-sm text-foreground outline-none focus:border-purple-500/50"
+              >
+                <option value="rendering">Rendering (e.g., markdown not rendered)</option>
+                <option value="copy">Copy / wording</option>
+                <option value="functionality">Functionality / logic</option>
+                <option value="ux">UX / layout</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1.5 block">
+                Message
+              </label>
+              <textarea
+                value={fbMessage}
+                onChange={(e) => setFbMessage(e.target.value)}
+                rows={5}
+                maxLength={2000}
+                placeholder="Example: AI chat responses contain markdown (** and bullets) but the widget renders them as raw text instead of formatted HTML."
+                data-testid="feedback-message"
+                className="w-full px-3 py-2 rounded-md bg-background border border-[hsl(0_0%_15%)] text-sm text-foreground outline-none focus:border-purple-500/50 resize-none"
+              />
+              <div className="text-[10px] text-muted-foreground mt-1 tabular-nums">
+                {fbMessage.length}/2000
+              </div>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setFeedbackOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => submitFeedback.mutate()}
+              disabled={!fbMessage.trim() || submitFeedback.isPending}
+              data-testid="button-submit-feedback"
+            >
+              {submitFeedback.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              ) : null}
+              Submit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Vercel Config Instructions Dialog */}
       <Dialog open={configDialogOpen} onOpenChange={setConfigDialogOpen}>

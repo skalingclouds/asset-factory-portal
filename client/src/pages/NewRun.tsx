@@ -32,9 +32,10 @@ export default function NewRun() {
     onSuccess: (run) => {
       queryClient.invalidateQueries({ queryKey: ["/api/runs"] });
       queryClient.invalidateQueries({ queryKey: ["/api/metrics/factory"] });
+      const warnings = Array.isArray(run.warnings) ? run.warnings : [];
       toast({
-        title: "Factory run started",
-        description: `Run ${run.runId} created successfully.`,
+        title: run.aiConfigured ? "Factory run started" : "Factory run started with fallback mode",
+        description: warnings[0] || `Run ${run.runId} created successfully.`,
       });
       setLocation(`/runs/${run.runId}`);
     },

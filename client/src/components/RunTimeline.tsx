@@ -2,9 +2,8 @@ import { cn } from "@/lib/utils";
 
 const stages = [
   "ideation",
-  "gating",
   "researching",
-  "architecting",
+  "gating",
   "developing",
   "reviewing",
   "deploying",

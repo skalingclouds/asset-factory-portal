@@ -1,9 +1,13 @@
+import "dotenv/config";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
+import { storage } from "./storage";
+import { runPipeline } from "./pipeline";
+import { researchProviderStatus } from "./research";
 
 const app = express();
 const httpServer = createServer(app);
@@ -114,6 +118,59 @@ app.use((req, res, next) => {
     },
     () => {
       log(`serving on port ${port}`);
+      logEnvSummary();
+      resumeStuckRuns();
     },
   );
 })();
+
+function mask(value: string | undefined): string {
+  if (!value) return "MISSING";
+  if (value.length <= 8) return `set (${value.length} chars)`;
+  return `set (${value.slice(0, 4)}…${value.slice(-2)})`;
+}
+
+function logEnvSummary() {
+  log(`env: ANTHROPIC_API_KEY=${mask(process.env.ANTHROPIC_API_KEY)}`, "env");
+  log(`env: VERCEL_TOKEN=${mask(process.env.VERCEL_TOKEN)}`, "env");
+  log(`env: VERCEL_TEAM_ID=${process.env.VERCEL_TEAM_ID ? "set" : "unset"}`, "env");
+  log(`env: API_BASE_URL=${process.env.API_BASE_URL || "http://localhost:5000"}`, "env");
+  log(`env: research provider: ${researchProviderStatus()}`, "env");
+}
+
+function resumeStuckRuns() {
+  try {
+    const all = storage.listRuns();
+    const stuck = all.filter(
+      (r) =>
+        (r.status === "ideation" || r.currentStage === "ideation") &&
+        (r.artifactsProduced ?? 0) === 0 &&
+        (r.errorCount ?? 0) === 0 &&
+        !r.completedAt,
+    );
+    if (stuck.length === 0) {
+      log(`no stuck runs to resume`, "resume");
+      return;
+    }
+    log(`found ${stuck.length} stuck run(s); resuming in background`, "resume");
+    (async () => {
+      for (const r of stuck) {
+        try {
+          log(`resuming ${r.runId}`, "resume");
+          await runPipeline(r.runId);
+          log(`resumed ${r.runId} complete`, "resume");
+        } catch (err: any) {
+          log(`resume failed for ${r.runId}: ${err?.message || err}`, "resume");
+          try {
+            storage.updateRun(r.runId, {
+              status: "failed",
+              errorCount: (r.errorCount ?? 0) + 1,
+            } as any);
+          } catch {}
+        }
+      }
+    })();
+  } catch (err: any) {
+    log(`resumeStuckRuns error: ${err?.message || err}`, "resume");
+  }
+}

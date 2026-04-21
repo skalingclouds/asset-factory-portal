@@ -10,7 +10,7 @@ import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import { formatRelativeTime, formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Timer } from "lucide-react";
+import { ArrowLeft, Timer, AlertTriangle } from "lucide-react";
 import type { Run, Idea, Artifact } from "@shared/schema";
 
 export default function RunDetail() {
@@ -24,7 +24,15 @@ export default function RunDetail() {
       return res.json();
     },
     enabled: !!runId,
+    refetchInterval: (q) => {
+      const r = q.state.data as Run | undefined;
+      if (!r) return 3000;
+      const terminal = r.status === "complete" || r.status === "failed";
+      return terminal ? false : 3000;
+    },
   });
+
+  const isActive = !!run && run.status !== "complete" && run.status !== "failed";
 
   const { data: ideas } = useQuery<Idea[]>({
     queryKey: ["/api/ideas", "runId", runId],
@@ -33,10 +41,12 @@ export default function RunDetail() {
       return res.json();
     },
     enabled: !!runId,
+    refetchInterval: isActive ? 3000 : false,
   });
 
   const { data: allArtifacts } = useQuery<Artifact[]>({
     queryKey: ["/api/artifacts"],
+    refetchInterval: isActive ? 3000 : false,
   });
 
   const runArtifacts = allArtifacts?.filter(a => a.runId === runId) || [];
@@ -86,6 +96,16 @@ export default function RunDetail() {
         <div className="mb-4">
           <RunTimeline currentStage={run.currentStage} status={run.status} />
         </div>
+
+        {(run.errorCount ?? 0) > 0 && (
+          <div className="mb-4 rounded-md border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-300 flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+            <div>
+              <div className="font-medium text-amber-200">Pipeline filtered or deferred some work</div>
+              <div className="text-amber-300/80">This run rejected or deferred {run.errorCount} idea{(run.errorCount ?? 0) === 1 ? "" : "s"} during gating/review. Check the ideas list and memory log for details.</div>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <div>

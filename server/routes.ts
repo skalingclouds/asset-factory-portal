@@ -5,16 +5,46 @@ import Anthropic from "@anthropic-ai/sdk";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
+import { runPipeline, consolidateAllAgents, DEFAULT_WIDGET_TYPES, PIPELINE_STAGES } from "./pipeline";
 
 // Vercel credentials
 const VERCEL_TOKEN = process.env.VERCEL_TOKEN || "";
 const VERCEL_TEAM_ID = process.env.VERCEL_TEAM_ID || "";
 const HAS_VERCEL = !!VERCEL_TOKEN;
 
-const anthropic = process.env.ANTHROPIC_API_KEY
-  ? new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+
+const anthropicApiKey = process.env.ANTHROPIC_API_KEY?.trim() || "";
+const anthropic = anthropicApiKey
+  ? new Anthropic({ apiKey: anthropicApiKey })
   : null;
 const API_BASE_URL = process.env.API_BASE_URL || "http://localhost:5000";
+// Pipeline logic lives in ./pipeline.ts. This file only wires the routes.
+function executePipeline(runId: string) {
+  // Fire-and-forget: the real async loop lives in pipeline.ts.
+  // We return a snapshot shape for backward compatibility with existing callers.
+  runPipeline(runId).catch((err) => {
+    console.error(`[routes] pipeline error for ${runId}:`, err);
+    try {
+      const existing = storage.getRunById(runId);
+      if (existing) {
+        storage.updateRun(runId, {
+          status: "failed",
+          errorCount: (existing.errorCount ?? 0) + 1,
+        } as any);
+      }
+    } catch {}
+  });
+  const run = storage.getRunById(runId);
+  return {
+    runId,
+    stage: run?.currentStage || "ideation",
+    warnings: anthropic ? [] : ["ANTHROPIC_API_KEY missing — pipeline running in deterministic fallback mode."],
+    aiConfigured: !!anthropic,
+    createdIdeas: [] as string[],
+    createdArtifacts: [] as string[],
+    rejectedIdeas: [] as string[],
+  };
+}
 
 // Native fetch wrapper for Vercel REST API
 async function vercelFetch(method: string, apiPath: string, body?: unknown): Promise<unknown> {
@@ -143,49 +173,35 @@ export async function registerRoutes(
   app.post("/api/runs", (req, res) => {
     const { nicheId, maxArtifacts, widgetTypes } = req.body;
     const runId = `run-${crypto.randomUUID().slice(0, 8)}`;
+    const normalizedWidgetTypes = Array.isArray(widgetTypes) && widgetTypes.length > 0 ? widgetTypes : DEFAULT_WIDGET_TYPES;
     const run = storage.createRun({
       runId,
       nicheId: nicheId || null,
       status: "ideation",
       currentStage: "ideation",
-      maxArtifacts: maxArtifacts || 10,
+      maxArtifacts: Math.max(1, Number(maxArtifacts) || 10),
       artifactsProduced: 0,
       errorCount: 0,
-      widgetTypes: Array.isArray(widgetTypes) && widgetTypes.length > 0 ? JSON.stringify(widgetTypes) : null,
+      widgetTypes: JSON.stringify(normalizedWidgetTypes),
       startedAt: new Date().toISOString(),
     });
-    res.status(201).json(run);
+    res.status(201).json({
+      ...run,
+      aiConfigured: !!anthropic,
+      warnings: anthropic ? [] : ["ANTHROPIC_API_KEY is missing, so AI generation and skill synthesis are disabled."],
+    });
 
-    // Auto-synthesize builder skill doc in background if new memories exist since last doc
-    if (anthropic) {
-      setImmediate(async () => {
-        try {
-          const memories = storage.listMemoriesByAgent("builder-agent");
-          if (memories.length === 0) return;
-          const latestDoc = storage.getLatestSkillDocument("builder-agent");
-          const hasNewMemories = !latestDoc || memories.some(m => m.createdAt > latestDoc.createdAt);
-          if (!hasNewMemories) return;
-
-          const cycleNumber = (latestDoc?.cycleNumber ?? 0) + 1;
-          const memoriesText = memories.map(m => `[${m.lessonType || "general"}] ${m.memoryLine}`).join("\n");
-          const response = await anthropic!.messages.create({
-            model: "claude-haiku-4-5-20251001",
-            max_tokens: 1200,
-            system: `You are synthesizing widget review rejection memories into a concise skill document for a builder agent.
-Output ONLY valid JSON in this exact schema, no markdown fences:
-{"summary":"<2 sentences about what this agent has learned>","lessons":["<lesson 1>","<lesson 2>","<lesson 3>"],"avoidPatterns":["<anti-pattern 1>","<anti-pattern 2>"],"rules":["<rule 1>","<rule 2>","<rule 3>"],"stackNotes":"<technical notes about what works>"}`,
-            messages: [{ role: "user", content: `Synthesize these ${memories.length} memories from cycle ${cycleNumber}:\n\n${memoriesText}` }],
-          });
-          const raw = response.content[0]?.type === "text" ? response.content[0].text.trim() : null;
-          if (raw) {
-            JSON.parse(raw); // validate before storing
-            storage.createSkillDocument({ agentName: "builder-agent", cycleNumber, content: raw, createdAt: new Date().toISOString() });
-          }
-        } catch {
-          // Background synthesis failure is non-fatal
-        }
-      });
-    }
+    setImmediate(() => {
+      try {
+        executePipeline(runId);
+      } catch (error) {
+        console.error(`Pipeline execution failed for ${runId}:`, error);
+        storage.updateRun(runId, {
+          status: "failed",
+          errorCount: (run.errorCount || 0) + 1,
+        } as any);
+      }
+    });
   });
 
   app.patch("/api/runs/:id", (req, res) => {
@@ -199,16 +215,24 @@ Output ONLY valid JSON in this exact schema, no markdown fences:
     res.json(run);
   });
 
-  // Advance run to next pipeline stage
-  const PIPELINE_STAGES = ["ideation", "gating", "researching", "architecting", "developing", "reviewing", "deploying", "complete"];
+  app.post("/api/runs/:id/execute", (req, res) => {
+    try {
+      const result = executePipeline(req.params.id);
+      res.json(result);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message || "Pipeline execution failed" });
+    }
+  });
 
+  // Advance run to next pipeline stage
   app.post("/api/runs/:id/advance", (req, res) => {
     const run = storage.getRunById(req.params.id);
     if (!run) return res.status(404).json({ message: "Run not found" });
     if (run.status === "complete" || run.status === "failed") {
       return res.status(400).json({ message: "Run is already finished" });
     }
-    const currentIdx = PIPELINE_STAGES.indexOf(run.currentStage || "ideation");
+    const currentStage = (run.currentStage || "ideation") as typeof PIPELINE_STAGES[number];
+    const currentIdx = PIPELINE_STAGES.indexOf(currentStage);
     const nextIdx = currentIdx + 1;
     if (nextIdx >= PIPELINE_STAGES.length) {
       return res.status(400).json({ message: "Run is already at the final stage" });
@@ -389,7 +413,10 @@ Output ONLY valid JSON in this exact schema, no markdown fences:
 
   app.post("/api/skills/:agent/synthesize", async (req, res) => {
     if (!anthropic) {
-      return res.status(503).json({ message: "AI features not configured. Set ANTHROPIC_API_KEY." });
+      return res.status(503).json({
+        message: "AI features not configured. Set ANTHROPIC_API_KEY.",
+        missingEnv: ["ANTHROPIC_API_KEY"],
+      });
     }
     const { agent } = req.params;
     const memories = storage.listMemoriesByAgent(agent);
@@ -428,6 +455,22 @@ Output ONLY valid JSON in this exact schema, no markdown fences:
       res.status(201).json(doc);
     } catch (err: any) {
       res.status(500).json({ message: err.message || "Synthesis failed" });
+    }
+  });
+
+  // Consolidate skill docs for every agent that has new memories
+  app.post("/api/skills/consolidate-all", async (_req, res) => {
+    if (!anthropic) {
+      return res.status(503).json({
+        message: "AI features not configured. Set ANTHROPIC_API_KEY.",
+        missingEnv: ["ANTHROPIC_API_KEY"],
+      });
+    }
+    try {
+      await consolidateAllAgents();
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || "Consolidation failed" });
     }
   });
 
@@ -616,7 +659,10 @@ Output ONLY valid JSON in this exact schema, no markdown fences:
   // === AI Proxy ===
   app.post("/api/ai/complete", async (req, res) => {
     if (!anthropic) {
-      return res.status(503).json({ message: "AI features not configured. Set ANTHROPIC_API_KEY." });
+      return res.status(503).json({
+        message: "AI features not configured. Set ANTHROPIC_API_KEY.",
+        missingEnv: ["ANTHROPIC_API_KEY"],
+      });
     }
     const { prompt, systemPrompt, maxTokens } = req.body;
     if (!prompt || typeof prompt !== "string") {
@@ -660,6 +706,95 @@ Output ONLY valid JSON in this exact schema, no markdown fences:
   app.get("/api/leads", (_req, res) => {
     const list = storage.listLeads();
     res.json(list);
+  });
+
+  // === Preview (local artifact rendering) ===
+  app.get("/api/artifacts/:id/preview", (req, res) => {
+    const artifact = storage.getArtifactById(req.params.id);
+    if (!artifact) return res.status(404).json({ message: "Artifact not found" });
+    try {
+      const html = generateArtifactHtml(artifact);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.send(html);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || "Failed to render preview" });
+    }
+  });
+
+  // === Feedback ===
+  app.get("/api/artifacts/:id/feedback", (req, res) => {
+    const list = storage.listFeedbackByArtifactId(req.params.id);
+    res.json(list);
+  });
+
+  app.get("/api/feedback", (_req, res) => {
+    res.json(storage.listAllFeedback());
+  });
+
+  app.post("/api/artifacts/:id/feedback", (req, res) => {
+    const artifact = storage.getArtifactById(req.params.id);
+    if (!artifact) return res.status(404).json({ message: "Artifact not found" });
+
+    const sentimentIn = String(req.body.sentiment || "mixed").toLowerCase();
+    const sentiment = ["positive", "negative", "mixed"].includes(sentimentIn) ? sentimentIn : "mixed";
+    const categoryIn = String(req.body.category || "other").toLowerCase();
+    const category = ["rendering", "copy", "functionality", "ux", "other"].includes(categoryIn)
+      ? categoryIn
+      : "other";
+    const message = String(req.body.message || "").trim();
+    if (!message) return res.status(400).json({ message: "message is required" });
+    if (message.length > 2000)
+      return res.status(400).json({ message: "message must be under 2000 characters" });
+
+    const now = new Date().toISOString();
+    const feedbackRow = storage.createFeedback({
+      feedbackId: crypto.randomUUID(),
+      artifactId: artifact.artifactId,
+      runId: artifact.runId || null,
+      widgetType: artifact.artifactType || null,
+      sentiment,
+      category,
+      message,
+      createdAt: now,
+    });
+
+    // Bridge feedback into the learning loop so the next consolidation rolls it
+    // into the builder-agent skill doc. We also log it to qa-agent so review
+    // rubrics inherit the signal.
+    const lessonType =
+      sentiment === "positive"
+        ? "what_works"
+        : sentiment === "negative"
+        ? "what_fails"
+        : "review_flag";
+
+    const userContext = `User feedback on "${artifact.title}" (${artifact.artifactType || "widget"}, ${category}, ${sentiment}): ${message}`;
+
+    storage.createMemory({
+      runId: artifact.runId || null,
+      agentName: "builder-agent",
+      memoryLine: userContext,
+      lessonType,
+      createdAt: now,
+    });
+    storage.createMemory({
+      runId: artifact.runId || null,
+      agentName: "qa-agent",
+      memoryLine: userContext,
+      lessonType: "review_flag",
+      createdAt: now,
+    });
+
+    // Fire-and-forget consolidation so the next run picks up this feedback
+    // immediately via the refreshed skill doc.
+    if (anthropic) {
+      consolidateAllAgents().catch((err) =>
+        console.error("[routes] consolidate after feedback failed:", err),
+      );
+    }
+
+    res.status(201).json(feedbackRow);
   });
 
   // === Events ===
@@ -1164,10 +1299,25 @@ function generateAiChatWidget(artifact: any): string {
 <div class="main">
   <div class="card" style="padding:0;">
     <div id="chat-messages" style="height:360px;overflow-y:auto;padding:1.5rem;display:flex;flex-direction:column;gap:0.75rem;">
-      <div class="msg ai-msg" style="background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2);border-radius:0.75rem 0.75rem 0.75rem 0;padding:0.75rem 1rem;max-width:85%;font-size:0.875rem;line-height:1.5;">
+      <div class="msg ai-msg" style="background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2);border-radius:0.75rem 0.75rem 0.75rem 0;padding:0.75rem 1rem;max-width:85%;font-size:0.875rem;line-height:1.6;">
         Hi! I'm your AI advisor. Ask me anything about AI for your business, or pick a starter question below.
       </div>
     </div>
+    <style>
+      .ai-msg p { margin:0 0 0.5rem; }
+      .ai-msg p:last-child { margin-bottom:0; }
+      .ai-msg ul, .ai-msg ol { margin:0.25rem 0 0.5rem; padding-left:1.25rem; }
+      .ai-msg li { margin:0.15rem 0; }
+      .ai-msg strong { font-weight:600; color:var(--text); }
+      .ai-msg em { font-style:italic; }
+      .ai-msg code { background:rgba(124,58,237,0.15); padding:0.1rem 0.35rem; border-radius:0.25rem; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:0.82em; }
+      .ai-msg pre { background:rgba(0,0,0,0.25); padding:0.5rem 0.75rem; border-radius:0.5rem; overflow-x:auto; margin:0.5rem 0; }
+      .ai-msg pre code { background:transparent; padding:0; }
+      .ai-msg a { color:var(--accent,#a78bfa); text-decoration:underline; }
+      .ai-msg h1, .ai-msg h2, .ai-msg h3, .ai-msg h4 { margin:0.5rem 0 0.25rem; font-weight:600; line-height:1.3; }
+      .ai-msg h1 { font-size:1.1em; } .ai-msg h2 { font-size:1.05em; } .ai-msg h3, .ai-msg h4 { font-size:1em; }
+      .ai-msg blockquote { border-left:3px solid rgba(124,58,237,0.4); padding-left:0.75rem; margin:0.5rem 0; color:var(--muted); }
+    </style>
     <div id="starters" style="padding:0 1.5rem 1rem;display:flex;flex-wrap:wrap;gap:0.5rem;">
       ${starterPrompts.map(p => `<button class="btn btn-outline" onclick="sendMessage('${p.replace(/'/g, "\\'")}')" style="font-size:0.75rem;padding:0.4rem 0.75rem;width:auto;">${p}</button>`).join('')}
     </div>
@@ -1196,14 +1346,106 @@ var API_BASE = "${API_BASE_URL}";
 var ARTIFACT_ID = "${artifact.artifactId || ''}";
 window.__ARTIFACT_ID__ = ARTIFACT_ID;
 
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function renderInline(s) {
+  // Code spans first so their contents are not re-processed.
+  var codePlaceholders = [];
+  s = s.replace(/\`([^\`\n]+?)\`/g, function(_m, code) {
+    codePlaceholders.push('<code>' + escapeHtml(code) + '</code>');
+    return '\u0000CODE' + (codePlaceholders.length - 1) + '\u0000';
+  });
+  s = escapeHtml(s);
+  // Links [text](url)
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  // Bold **x** or __x__
+  s = s.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/__([^_\n]+?)__/g, '<strong>$1</strong>');
+  // Italic *x* or _x_ (avoid matching list markers by requiring non-space on both sides)
+  s = s.replace(/(^|[\s(])\*([^*\n]+?)\*(?=[\s).,!?;:]|$)/g, '$1<em>$2</em>');
+  s = s.replace(/(^|[\s(])_([^_\n]+?)_(?=[\s).,!?;:]|$)/g, '$1<em>$2</em>');
+  // Restore code spans
+  s = s.replace(/\u0000CODE(\d+)\u0000/g, function(_m, i) { return codePlaceholders[+i]; });
+  return s;
+}
+
+function renderMarkdown(text) {
+  var src = String(text || '').replace(/\r\n/g, '\n');
+  var out = [];
+  var lines = src.split('\n');
+  var i = 0;
+  while (i < lines.length) {
+    var line = lines[i];
+    // Fenced code block
+    if (/^\s*\`\`\`/.test(line)) {
+      var codeLines = [];
+      i++;
+      while (i < lines.length && !/^\s*\`\`\`/.test(lines[i])) { codeLines.push(lines[i]); i++; }
+      i++; // skip closing fence
+      out.push('<pre><code>' + escapeHtml(codeLines.join('\n')) + '</code></pre>');
+      continue;
+    }
+    // Heading
+    var h = line.match(/^(#{1,4})\s+(.+)$/);
+    if (h) {
+      var lvl = h[1].length;
+      out.push('<h' + lvl + '>' + renderInline(h[2]) + '</h' + lvl + '>');
+      i++; continue;
+    }
+    // Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      var bq = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) { bq.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+      out.push('<blockquote>' + renderInline(bq.join(' ')) + '</blockquote>');
+      continue;
+    }
+    // Unordered list
+    if (/^\s*[-*+]\s+/.test(line)) {
+      var ul = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        ul.push('<li>' + renderInline(lines[i].replace(/^\s*[-*+]\s+/, '')) + '</li>');
+        i++;
+      }
+      out.push('<ul>' + ul.join('') + '</ul>');
+      continue;
+    }
+    // Ordered list
+    if (/^\s*\d+\.\s+/.test(line)) {
+      var ol = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        ol.push('<li>' + renderInline(lines[i].replace(/^\s*\d+\.\s+/, '')) + '</li>');
+        i++;
+      }
+      out.push('<ol>' + ol.join('') + '</ol>');
+      continue;
+    }
+    // Blank line
+    if (/^\s*$/.test(line)) { i++; continue; }
+    // Paragraph: consume until blank line or block start
+    var para = [line];
+    i++;
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(#{1,4}\s|\s*[-*+]\s|\s*\d+\.\s|\s*>|\s*\`\`\`)/.test(lines[i])) {
+      para.push(lines[i]); i++;
+    }
+    out.push('<p>' + renderInline(para.join(' ')) + '</p>');
+  }
+  return out.join('');
+}
+
 function appendMsg(text, role) {
   var el = document.getElementById('chat-messages');
   var div = document.createElement('div');
   div.className = 'msg ' + (role === 'user' ? 'user-msg' : 'ai-msg');
   div.style.cssText = role === 'user'
     ? 'background:rgba(124,58,237,0.2);border:1px solid rgba(124,58,237,0.3);border-radius:0.75rem 0.75rem 0 0.75rem;padding:0.75rem 1rem;max-width:85%;align-self:flex-end;font-size:0.875rem;line-height:1.5;'
-    : 'background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2);border-radius:0.75rem 0.75rem 0.75rem 0;padding:0.75rem 1rem;max-width:85%;font-size:0.875rem;line-height:1.5;white-space:pre-wrap;';
-  div.textContent = text;
+    : 'background:rgba(124,58,237,0.1);border:1px solid rgba(124,58,237,0.2);border-radius:0.75rem 0.75rem 0.75rem 0;padding:0.75rem 1rem;max-width:85%;font-size:0.875rem;line-height:1.6;';
+  if (role === 'user') {
+    div.textContent = text;
+  } else {
+    div.innerHTML = renderMarkdown(text);
+  }
   el.appendChild(div);
   el.scrollTop = el.scrollHeight;
 }

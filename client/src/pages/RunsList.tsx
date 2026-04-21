@@ -12,6 +12,12 @@ import type { Run } from "@shared/schema";
 export default function RunsList() {
   const { data: runsList, isLoading } = useQuery<Run[]>({
     queryKey: ["/api/runs"],
+    refetchInterval: (q) => {
+      const list = q.state.data as Run[] | undefined;
+      if (!list || list.length === 0) return false;
+      const anyActive = list.some((r) => r.status !== "complete" && r.status !== "failed");
+      return anyActive ? 3000 : false;
+    },
   });
 
   return (
@@ -32,7 +38,7 @@ export default function RunsList() {
                 <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">Status</th>
                 <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">Stage</th>
                 <th className="text-right px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">Artifacts</th>
-                <th className="text-right px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">Errors</th>
+                <th className="text-right px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">Filtered</th>
                 <th className="text-right px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">Started</th>
                 <th className="text-right px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wider">Details</th>
               </tr>

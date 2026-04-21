@@ -7,3 +7,8 @@ vite.config.ts.*
 *.db
 *.db-shm
 *.db-wal
+.env
+.env.local
+.env.*.local
+.claude/
+.cosine/

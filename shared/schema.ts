@@ -136,6 +136,18 @@ export const events = sqliteTable("events", {
   createdAt: text("created_at").notNull(),
 });
 
+export const feedback = sqliteTable("feedback", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  feedbackId: text("feedback_id").notNull().unique(),
+  artifactId: text("artifact_id").notNull(),
+  runId: text("run_id"),
+  widgetType: text("widget_type"),
+  sentiment: text("sentiment"), // positive | negative | mixed
+  category: text("category"),   // rendering | copy | functionality | ux | other
+  message: text("message").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
 // Insert schemas
 export const insertNicheSchema = createInsertSchema(niches).omit({ id: true });
 export const insertIdeaSchema = createInsertSchema(ideas).omit({ id: true });
@@ -147,6 +159,7 @@ export const insertSkillDocumentSchema = createInsertSchema(skillDocuments).omit
 export const insertDeploymentSchema = createInsertSchema(deployments).omit({ id: true });
 export const insertLeadSchema = createInsertSchema(leads).omit({ id: true });
 export const insertEventSchema = createInsertSchema(events).omit({ id: true });
+export const insertFeedbackSchema = createInsertSchema(feedback).omit({ id: true });
 
 // Types
 export type InsertNiche = z.infer<typeof insertNicheSchema>;
@@ -178,3 +191,6 @@ export type Lead = typeof leads.$inferSelect;
 
 export type InsertEvent = z.infer<typeof insertEventSchema>;
 export type Event = typeof events.$inferSelect;
+
+export type InsertFeedback = z.infer<typeof insertFeedbackSchema>;
+export type Feedback = typeof feedback.$inferSelect;
