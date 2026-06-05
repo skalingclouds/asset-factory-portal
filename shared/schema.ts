@@ -1,9 +1,9 @@
-import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
+import { bigint, pgTable, text, integer, real, serial } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const niches = sqliteTable("niches", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const niches = pgTable("niches", {
+  id: serial("id").primaryKey(),
   nicheId: text("niche_id").notNull().unique(),
   name: text("name").notNull(),
   description: text("description"),
@@ -16,8 +16,8 @@ export const niches = sqliteTable("niches", {
   createdAt: text("created_at").notNull(),
 });
 
-export const ideas = sqliteTable("ideas", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const ideas = pgTable("ideas", {
+  id: serial("id").primaryKey(),
   ideaId: text("idea_id").notNull().unique(),
   nicheId: text("niche_id").notNull(),
   runId: text("run_id"),
@@ -39,8 +39,8 @@ export const ideas = sqliteTable("ideas", {
   createdAt: text("created_at").notNull(),
 });
 
-export const runs = sqliteTable("runs", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const runs = pgTable("runs", {
+  id: serial("id").primaryKey(),
   runId: text("run_id").notNull().unique(),
   nicheId: text("niche_id"),
   status: text("status").default("ideation"),
@@ -53,8 +53,8 @@ export const runs = sqliteTable("runs", {
   completedAt: text("completed_at"),
 });
 
-export const artifacts = sqliteTable("artifacts", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const artifacts = pgTable("artifacts", {
+  id: serial("id").primaryKey(),
   artifactId: text("artifact_id").notNull().unique(),
   ideaId: text("idea_id"),
   runId: text("run_id"),
@@ -73,8 +73,8 @@ export const artifacts = sqliteTable("artifacts", {
   createdAt: text("created_at").notNull(),
 });
 
-export const reviews = sqliteTable("reviews", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const reviews = pgTable("reviews", {
+  id: serial("id").primaryKey(),
   artifactId: text("artifact_id").notNull(),
   reviewerAgent: text("reviewer_agent"),
   decision: text("decision"),
@@ -85,8 +85,8 @@ export const reviews = sqliteTable("reviews", {
   createdAt: text("created_at").notNull(),
 });
 
-export const agentMemories = sqliteTable("agent_memories", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const agentMemories = pgTable("agent_memories", {
+  id: serial("id").primaryKey(),
   runId: text("run_id"),
   agentName: text("agent_name").notNull(),
   memoryLine: text("memory_line").notNull(),
@@ -94,16 +94,16 @@ export const agentMemories = sqliteTable("agent_memories", {
   createdAt: text("created_at").notNull(),
 });
 
-export const skillDocuments = sqliteTable("skill_documents", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const skillDocuments = pgTable("skill_documents", {
+  id: serial("id").primaryKey(),
   agentName: text("agent_name").notNull(),
   cycleNumber: integer("cycle_number").notNull(),
   content: text("content"),
   createdAt: text("created_at").notNull(),
 });
 
-export const deployments = sqliteTable("deployments", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const deployments = pgTable("deployments", {
+  id: serial("id").primaryKey(),
   artifactId: text("artifact_id").notNull(),
   vercelProjectId: text("vercel_project_id"),
   vercelDeploymentId: text("vercel_deployment_id"),
@@ -116,8 +116,8 @@ export const deployments = sqliteTable("deployments", {
   completedAt: text("completed_at"),
 });
 
-export const leads = sqliteTable("leads", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const leads = pgTable("leads", {
+  id: serial("id").primaryKey(),
   leadId: text("lead_id").notNull().unique(),
   artifactId: text("artifact_id"),
   email: text("email").notNull(),
@@ -127,17 +127,17 @@ export const leads = sqliteTable("leads", {
   capturedAt: text("captured_at").notNull(),
 });
 
-export const events = sqliteTable("events", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const events = pgTable("events", {
+  id: serial("id").primaryKey(),
   artifactId: text("artifact_id"),
   event: text("event").notNull(),
   data: text("data"),
-  ts: integer("ts"),
+  ts: bigint("ts", { mode: "number" }),
   createdAt: text("created_at").notNull(),
 });
 
-export const feedback = sqliteTable("feedback", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
+export const feedback = pgTable("feedback", {
+  id: serial("id").primaryKey(),
   feedbackId: text("feedback_id").notNull().unique(),
   artifactId: text("artifact_id").notNull(),
   runId: text("run_id"),

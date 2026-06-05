@@ -4,9 +4,10 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Skeleton } from "@/components/ui/skeleton";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
+import { useToast } from "@/hooks/use-toast";
 import { formatRelativeTime, parseJsonSafe } from "@/lib/utils";
 import { cn } from "@/lib/utils";
-import { Brain } from "lucide-react";
+import { Brain, RefreshCw } from "lucide-react";
 import type { AgentMemory, SkillDocument } from "@shared/schema";
 
 const lessonTypeColors: Record<string, string> = {
@@ -21,6 +22,7 @@ const lessonTypeColors: Record<string, string> = {
 
 export default function MemoryViewer() {
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
+  const { toast } = useToast();
 
   const { data: stats, isLoading: statsLoading } = useQuery<{ agentName: string; count: number }[]>({
     queryKey: ["/api/memories/stats"],
@@ -47,12 +49,49 @@ export default function MemoryViewer() {
 
   const synthesize = useMutation({
     mutationFn: async () => {
-      const agent = selectedAgent || "builder-agent";
+      if (!selectedAgent) throw new Error("Select one agent before synthesizing its skill document.");
+      const agent = selectedAgent;
       const res = await apiRequest("POST", `/api/skills/${agent}/synthesize`);
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/skills", selectedAgent] });
+      queryClient.invalidateQueries({ queryKey: ["/api/metrics/learning"] });
+      toast({
+        title: "Skill document synthesized",
+        description: `${selectedAgent} has a refreshed skill document.`,
+      });
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Synthesis failed",
+        description: err?.message || "Select an agent with memories and try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const consolidateAll = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/skills/consolidate-all");
+      return res.json();
+    },
+    onSuccess: () => {
+      setSelectedAgent("ideation-agent");
+      queryClient.invalidateQueries({ queryKey: ["/api/skills"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/memories/stats"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/metrics/learning"] });
+      toast({
+        title: "All agent skills consolidated",
+        description: "Skill versions and learning metrics have been refreshed.",
+      });
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Consolidation failed",
+        description: err?.message || "Check AI configuration and memory state.",
+        variant: "destructive",
+      });
     },
   });
 
@@ -70,14 +109,24 @@ export default function MemoryViewer() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <PageHeader title="Memory" description="Agent learning and accumulated knowledge" />
-        <button
-          onClick={() => synthesize.mutate()}
-          disabled={synthesize.isPending}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-primary/15 hover:bg-primary/25 text-primary text-xs font-medium transition-colors disabled:opacity-50"
-        >
-          <Brain className="h-3.5 w-3.5" />
-          {synthesize.isPending ? "Synthesizing..." : "Synthesize Skill Doc"}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => synthesize.mutate()}
+            disabled={!selectedAgent || synthesize.isPending}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-primary/15 hover:bg-primary/25 text-primary text-xs font-medium transition-colors disabled:opacity-50"
+          >
+            <Brain className="h-3.5 w-3.5" />
+            {synthesize.isPending ? "Synthesizing..." : "Synthesize Selected"}
+          </button>
+          <button
+            onClick={() => consolidateAll.mutate()}
+            disabled={consolidateAll.isPending}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md border border-[hsl(0_0%_18%)] hover:bg-[hsl(0_0%_10%)] text-muted-foreground hover:text-foreground text-xs font-medium transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", consolidateAll.isPending && "animate-spin")} />
+            {consolidateAll.isPending ? "Consolidating..." : "Consolidate All"}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">

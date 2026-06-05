@@ -1,15 +1,15 @@
-import "dotenv/config";
+import "./env";
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
-import { storage } from "./storage";
+import { storage, storageReady } from "./storage";
 import { runPipeline } from "./pipeline";
 import { researchProviderStatus } from "./research";
 
-const app = express();
+export const app = express();
 const httpServer = createServer(app);
 
 declare module "http" {
@@ -30,8 +30,15 @@ app.use(cors({
   methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
 }));
 
-// Global rate limit
-app.use(rateLimit({ windowMs: 60_000, max: 100, standardHeaders: true, legacyHeaders: false }));
+// Protect mutation and AI callback endpoints without throttling dashboard polling
+// or prospect-facing preview pages.
+app.use(rateLimit({
+  windowMs: 60_000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS",
+}));
 
 app.use(
   express.json({
@@ -80,7 +87,8 @@ app.use((req, res, next) => {
   next();
 });
 
-(async () => {
+export const appReady = (async () => {
+  await storageReady;
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
@@ -99,9 +107,9 @@ app.use((req, res, next) => {
   // importantly only setup vite in development and after
   // setting up all the other routes so the catch-all route
   // doesn't interfere with the other routes
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production" && !process.env.VERCEL) {
     serveStatic(app);
-  } else {
+  } else if (process.env.NODE_ENV !== "production") {
     const { setupVite } = await import("./vite");
     await setupVite(httpServer, app);
   }
@@ -110,18 +118,23 @@ app.use((req, res, next) => {
   // Other ports are firewalled. Default to 5000 if not specified.
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
-  const port = parseInt(process.env.PORT || "5000", 10);
-  httpServer.listen(
-    {
-      port,
-      host: "0.0.0.0",
-    },
-    () => {
-      log(`serving on port ${port}`);
-      logEnvSummary();
-      resumeStuckRuns();
-    },
-  );
+  if (!process.env.VERCEL) {
+    const port = parseInt(process.env.PORT || "5000", 10);
+    httpServer.listen(
+      {
+        port,
+        host: "0.0.0.0",
+      },
+      () => {
+        log(`serving on port ${port}`);
+        logEnvSummary();
+        resumeStuckRuns().catch((err) => log(`resumeStuckRuns error: ${err?.message || err}`, "resume"));
+      },
+    );
+  } else {
+    logEnvSummary();
+    resumeStuckRuns().catch((err) => log(`resumeStuckRuns error: ${err?.message || err}`, "resume"));
+  }
 })();
 
 function mask(value: string | undefined): string {
@@ -135,12 +148,22 @@ function logEnvSummary() {
   log(`env: VERCEL_TOKEN=${mask(process.env.VERCEL_TOKEN)}`, "env");
   log(`env: VERCEL_TEAM_ID=${process.env.VERCEL_TEAM_ID ? "set" : "unset"}`, "env");
   log(`env: API_BASE_URL=${process.env.API_BASE_URL || "http://localhost:5000"}`, "env");
+  log(`env: API_BASE_PROD_URL=${process.env.API_BASE_PROD_URL || "unset"}`, "env");
   log(`env: research provider: ${researchProviderStatus()}`, "env");
 }
 
-function resumeStuckRuns() {
+async function resumeStuckRuns() {
   try {
-    const all = storage.listRuns();
+    const repaired = await storage.repairLegacyArtifactCopy();
+    if (repaired.updated > 0) log(`repaired legacy artifact copy: updated=${repaired.updated}`, "startup");
+    const reconciled = await storage.reconcileStaleRuns();
+    if (reconciled.completed.length || reconciled.failed.length) {
+      log(
+        `reconciled stale runs: completed=${reconciled.completed.length}, failed=${reconciled.failed.length}`,
+        "resume",
+      );
+    }
+    const all = await storage.listRuns();
     const stuck = all.filter(
       (r) =>
         (r.status === "ideation" || r.currentStage === "ideation") &&
@@ -162,7 +185,7 @@ function resumeStuckRuns() {
         } catch (err: any) {
           log(`resume failed for ${r.runId}: ${err?.message || err}`, "resume");
           try {
-            storage.updateRun(r.runId, {
+            await storage.updateRun(r.runId, {
               status: "failed",
               errorCount: (r.errorCount ?? 0) + 1,
             } as any);

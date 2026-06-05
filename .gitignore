@@ -12,3 +12,7 @@ vite.config.ts.*
 .env.*.local
 .claude/
 .cosine/
+.vercel
+.env*.local
+Assest Factory/
+GenericAgent/

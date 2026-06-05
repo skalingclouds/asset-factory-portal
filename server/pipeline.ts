@@ -110,8 +110,8 @@ function parseJsonArray(value: string | null | undefined): string[] {
   }
 }
 
-function getNicheContext(nicheId: string | null | undefined) {
-  const niche = nicheId ? storage.getNicheById(nicheId) : undefined;
+async function getNicheContext(nicheId: string | null | undefined) {
+  const niche = nicheId ? await storage.getNicheById(nicheId) : undefined;
   const painPoints = parseJsonArray(niche?.knownPainPoints);
   const personas = parseJsonArray(niche?.targetPersonas);
   return {
@@ -129,8 +129,37 @@ function getRunWidgetTypes(run: { widgetTypes?: string | null }): WidgetType[] {
   return filtered.length > 0 ? filtered : [...DEFAULT_WIDGET_TYPES] as WidgetType[];
 }
 
-function skillDocSnippet(agent: string): string {
-  const doc = storage.getLatestSkillDocument(agent);
+function fallbackTitleFor(nicheName: string, widgetType: WidgetType, painPoint: string) {
+  const pain = painPoint.toLowerCase();
+  const domain =
+    /no-show|patient|practice/.test(pain) || /dental/i.test(nicheName)
+      ? "Dental Patient Flow"
+      : /season|maintenance|hvac/i.test(`${nicheName} ${pain}`)
+      ? "HVAC Revenue"
+      : /intake|case|legal/i.test(`${nicheName} ${pain}`)
+      ? "Legal Intake"
+      : nicheName;
+  const suffix: Record<WidgetType, string> = {
+    "ai-chat": "Bottleneck Advisor",
+    "ai-scorer": "Message Quality Scorer",
+    "ai-simulator": "Objection Simulator",
+    calculator: "Cost Leak Calculator",
+    assessment: "Automation Readiness Assessment",
+    "report-funnel": "Workflow Opportunity Brief",
+  };
+  return `${domain} ${suffix[widgetType]}`;
+}
+
+function audienceSubjectFor(nicheName: string, painPoint: string) {
+  const text = `${nicheName} ${painPoint}`.toLowerCase();
+  if (/dental|patient|practice/.test(text)) return "patient";
+  if (/hvac|homeowner|maintenance|ac|furnace/.test(text)) return "homeowner";
+  if (/legal|law|case|intake|caller/.test(text)) return "inquiry";
+  return "customer";
+}
+
+async function skillDocSnippet(agent: string): Promise<string> {
+  const doc = await storage.getLatestSkillDocument(agent);
   if (!doc || !doc.content) return "(no prior learnings)";
   try {
     const obj = JSON.parse(doc.content);
@@ -148,8 +177,8 @@ function skillDocSnippet(agent: string): string {
   }
 }
 
-function recentMemoriesSnippet(agent: string, limit = 8): string {
-  const mems = storage.listMemoriesByAgent(agent).slice(0, limit);
+async function recentMemoriesSnippet(agent: string, limit = 8): Promise<string> {
+  const mems = (await storage.listMemoriesByAgent(agent)).slice(0, limit);
   if (mems.length === 0) return "(no recent memories)";
   return mems.map((m) => `- [${m.lessonType || "general"}] ${m.memoryLine}`).join("\n");
 }
@@ -177,8 +206,8 @@ function now() {
   return new Date().toISOString();
 }
 
-function setStage(runId: string, stage: (typeof PIPELINE_STAGES)[number]) {
-  storage.updateRun(runId, { currentStage: stage, status: stage } as any);
+async function setStage(runId: string, stage: (typeof PIPELINE_STAGES)[number]) {
+  await storage.updateRun(runId, { currentStage: stage, status: stage } as any);
 }
 
 // ---------- Agents ----------
@@ -190,11 +219,11 @@ async function ideationAgent(params: {
   revisionFeedback?: string;
   previousTitle?: string;
 }): Promise<IdeaDraft> {
-  const { nicheName, painPoints, personas } = getNicheContext(params.nicheId);
+  const { nicheName, painPoints, personas } = await getNicheContext(params.nicheId);
   const config = PIPELINE_WIDGET_LIBRARY[params.widgetType];
 
   // Deterministic fallback (used when AI unavailable or parse fails)
-  const fallbackTitle = `${nicheName} ${params.widgetType.replace(/-/g, " ")}`;
+  const fallbackTitle = fallbackTitleFor(nicheName, params.widgetType, painPoints[0]);
   const fallback: IdeaDraft = {
     widgetType: params.widgetType,
     artifactType: config.artifactType,
@@ -213,11 +242,12 @@ async function ideationAgent(params: {
   const system = `You are the ideation-agent in an AI-native lead-gen widget factory.
 Propose ONE concrete, narrowly-scoped widget idea targeting a specific persona + pain point inside the given niche.
 Use prior learnings to avoid repeating mistakes. Prefer ideas with high novelty and clear ROI.
+Use the niche's natural end-user language in public-facing copy. For dental, say patient/patients instead of prospect/prospects. For HVAC, say homeowner/homeowners. For legal, say caller/inquiry/client as appropriate.
 Respond with ONLY valid JSON (no markdown fences) in this exact schema:
-{"title":"<4-8 word title>","persona":"<persona>","painPoint":"<pain>","problemStatement":"<1-2 sentences>","valueHypothesis":"<1-2 sentences>","outboundUseCase":"<1 sentence>","resonanceHypothesis":"<1 sentence on why prospect will engage>"}`;
+{"title":"<4-8 word title>","persona":"<persona>","painPoint":"<pain>","problemStatement":"<1-2 sentences>","valueHypothesis":"<1-2 sentences>","outboundUseCase":"<1 sentence>","resonanceHypothesis":"<1 sentence on why the intended end user will engage>"}`;
 
-  const skill = skillDocSnippet("ideation-agent");
-  const memories = recentMemoriesSnippet("ideation-agent");
+  const skill = await skillDocSnippet("ideation-agent");
+  const memories = await recentMemoriesSnippet("ideation-agent");
   const revision = params.revisionFeedback
     ? `\n\nThis is a REVISION. Prior idea titled "${params.previousTitle}" was sent back with feedback: ${params.revisionFeedback}\nGenerate a meaningfully DIFFERENT idea that addresses the feedback.`
     : "";
@@ -252,7 +282,7 @@ Output the JSON now.`;
 }
 
 async function researchAgent(draft: IdeaDraft, nicheId: string | null): Promise<ResearchFindings> {
-  const { nicheName } = getNicheContext(nicheId);
+  const { nicheName } = await getNicheContext(nicheId);
   const baseFallback: ResearchFindings = {
     competitiveLandscape: `${nicheName} has a mix of spreadsheet-based tools and a few SaaS incumbents serving ${draft.persona}s.`,
     existingAlternatives: ["free spreadsheets", "incumbent SaaS tools"],
@@ -303,8 +333,8 @@ Output ONLY valid JSON in this schema:
 {"competitiveLandscape":"<2-3 sentence summary grounded in web_summary when provided>","existingAlternatives":["<name or category>"],"differentiation":"<1-2 sentences on the angle that makes this idea stand out or fail>","differentiationScore":<0-10 float>}
 differentiationScore: 0=heavily saturated with free alternatives, 10=truly novel and defensible.`;
 
-  const skill = skillDocSnippet("research-agent");
-  const memories = recentMemoriesSnippet("research-agent");
+  const skill = await skillDocSnippet("research-agent");
+  const memories = await recentMemoriesSnippet("research-agent");
 
   const user = `Niche: ${nicheName}
 Persona: ${draft.persona}
@@ -377,8 +407,8 @@ Decision rules:
 Output ONLY valid JSON:
 {"decision":"PASS"|"REVISE"|"FAIL","noveltyScore":<0-10>,"businessImpactScore":<0-10>,"technicalFeasibilityScore":<0-10>,"rationale":"<2-3 sentences>","requiredChanges":["<change 1>","<change 2>"]}`;
 
-  const skill = skillDocSnippet("gate-agent");
-  const memories = recentMemoriesSnippet("gate-agent");
+  const skill = await skillDocSnippet("gate-agent");
+  const memories = await recentMemoriesSnippet("gate-agent");
 
   const user = `Idea title: ${draft.title}
 Persona: ${draft.persona}
@@ -448,7 +478,7 @@ Output ONLY valid JSON:
 Title: ${artifact.title}
 Description: ${artifact.description || "(none)"}
 
-Judge clarity, specificity, and whether it is ready to send to a prospect. Output JSON now.`;
+Judge clarity, specificity, and whether it is ready to show to the intended audience. Output JSON now.`;
 
   return callClaudeJson(system, user, fallback);
 }
@@ -461,7 +491,7 @@ function agentSystemPrompt(agent: string) {
       : agent === "research-agent"
       ? "what competitive-landscape patterns correctly predicted PASS or FAIL decisions"
       : agent === "gate-agent"
-      ? "what gating criteria correlate with shipped artifacts and prospect engagement"
+      ? "what gating criteria correlate with shipped artifacts and audience engagement"
       : agent === "builder-agent"
       ? "what build patterns produce low-revision, high-polish artifacts"
       : "what review flags repeat and which fixes resolve them";
@@ -472,44 +502,54 @@ Output ONLY valid JSON in this exact schema, no markdown fences:
 {"summary":"<2 sentences of what this agent has learned>","lessons":["<lesson 1>","<lesson 2>","<lesson 3>"],"avoidPatterns":["<anti-pattern 1>","<anti-pattern 2>"],"rules":["<rule 1>","<rule 2>","<rule 3>"],"stackNotes":"<short technical or strategic note>"}`;
 }
 
-export async function consolidateAllAgents() {
-  if (!anthropic) return;
+export async function consolidateAgentSkill(agent: string, options: { force?: boolean } = {}) {
+  if (!anthropic) return null;
+  const memories = await storage.listMemoriesByAgent(agent);
+  if (memories.length === 0) return null;
+  const latestDoc = await storage.getLatestSkillDocument(agent);
+  const hasNew = !latestDoc || memories.some((m) => m.createdAt > latestDoc.createdAt);
+  if (!options.force && !hasNew) return latestDoc;
+
+  const cycleNumber = (latestDoc?.cycleNumber ?? 0) + 1;
+  const memoriesText = memories
+    .map((m) => `[${m.lessonType || "general"}] ${m.memoryLine}`)
+    .join("\n");
+  const response = await anthropic.messages.create({
+    model: MODEL,
+    max_tokens: 1200,
+    system: agentSystemPrompt(agent),
+    messages: [
+      {
+        role: "user",
+        content: `Synthesize these ${memories.length} memories from cycle ${cycleNumber}:\n\n${memoriesText}`,
+      },
+    ],
+  });
+  const raw = response.content[0]?.type === "text" ? response.content[0].text.trim() : "";
+  const stripped = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "");
+  JSON.parse(stripped);
+  const doc = await storage.createSkillDocument({
+    agentName: agent,
+    cycleNumber,
+    content: stripped,
+    createdAt: now(),
+  });
+  console.log(`[pipeline] consolidated skill doc for ${agent} cycle ${cycleNumber}`);
+  return doc;
+}
+
+export async function consolidateAllAgents(options: { force?: boolean } = {}) {
+  if (!anthropic) return [];
+  const docs = [];
   for (const agent of ALL_AGENTS) {
-    const memories = storage.listMemoriesByAgent(agent);
-    if (memories.length === 0) continue;
-    const latestDoc = storage.getLatestSkillDocument(agent);
-    const hasNew = !latestDoc || memories.some((m) => m.createdAt > latestDoc.createdAt);
-    if (!hasNew) continue;
     try {
-      const cycleNumber = (latestDoc?.cycleNumber ?? 0) + 1;
-      const memoriesText = memories
-        .map((m) => `[${m.lessonType || "general"}] ${m.memoryLine}`)
-        .join("\n");
-      const response = await anthropic.messages.create({
-        model: MODEL,
-        max_tokens: 1200,
-        system: agentSystemPrompt(agent),
-        messages: [
-          {
-            role: "user",
-            content: `Synthesize these ${memories.length} memories from cycle ${cycleNumber}:\n\n${memoriesText}`,
-          },
-        ],
-      });
-      const raw = response.content[0]?.type === "text" ? response.content[0].text.trim() : "";
-      const stripped = raw.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "");
-      JSON.parse(stripped);
-      storage.createSkillDocument({
-        agentName: agent,
-        cycleNumber,
-        content: stripped,
-        createdAt: now(),
-      });
-      console.log(`[pipeline] consolidated skill doc for ${agent} cycle ${cycleNumber}`);
+      const doc = await consolidateAgentSkill(agent, options);
+      if (doc) docs.push(doc);
     } catch (err: any) {
       console.error(`[pipeline] consolidation failed for ${agent}:`, err?.message || err);
     }
   }
+  return docs;
 }
 
 // ---------- Main pipeline ----------
@@ -528,15 +568,15 @@ export type PipelineExecutionResult = {
  * ideas or artifacts, returns early with existing state (matching old behavior).
  */
 export async function runPipeline(runId: string): Promise<PipelineExecutionResult> {
-  const run = storage.getRunById(runId);
+  const run = await storage.getRunById(runId);
   if (!run) throw new Error(`Run ${runId} not found`);
 
   const warnings: string[] = [];
   if (!aiAvailable)
     warnings.push("ANTHROPIC_API_KEY missing — pipeline running in deterministic fallback mode.");
 
-  const existingIdeas = storage.getIdeasByRunId(runId);
-  const existingArtifacts = storage.listArtifacts().filter((a) => a.runId === runId);
+  const existingIdeas = await storage.getIdeasByRunId(runId);
+  const existingArtifacts = (await storage.listArtifacts()).filter((a) => a.runId === runId);
   if (existingIdeas.length > 0 || existingArtifacts.length > 0) {
     warnings.push("Pipeline already executed for this run; existing state preserved.");
     return {
@@ -555,8 +595,9 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
   const createdIdeas: string[] = [];
   const createdArtifacts: string[] = [];
   const rejectedIdeas: string[] = [];
+  const { nicheName } = await getNicheContext(run.nicheId);
 
-  setStage(runId, "ideation");
+  await setStage(runId, "ideation");
 
   for (let slot = 0; slot < maxArtifacts; slot++) {
     const widgetType = widgetTypes[slot % widgetTypes.length];
@@ -569,7 +610,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
 
     // Retry loop: ideation → research → gate; REVISE loops back up to RETRY_CAP
     for (let attempt = 0; attempt <= RETRY_CAP; attempt++) {
-      setStage(runId, "ideation");
+      await setStage(runId, "ideation");
       draft = await ideationAgent({
         runId,
         nicheId: run.nicheId,
@@ -578,7 +619,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
         previousTitle: prevTitle,
       });
 
-      setStage(runId, "researching");
+      await setStage(runId, "researching");
       research = await researchAgent(draft, run.nicheId);
       const citationNote =
         research.sourceCitations.length > 0
@@ -586,7 +627,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
           : research.sourceProvider === "none"
           ? " (no live web search configured)"
           : "";
-      storage.createMemory({
+      await storage.createMemory({
         runId,
         agentName: "research-agent",
         memoryLine: `Researched "${draft.title}" (${widgetType}): diff=${research.differentiationScore}. ${research.differentiation}${citationNote}`,
@@ -594,7 +635,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
         createdAt: now(),
       });
 
-      setStage(runId, "gating");
+      await setStage(runId, "gating");
       gate = await decisionMakerAgent(draft, research);
 
       if (gate.decision === "PASS") break;
@@ -602,7 +643,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
       // REVISE: capture feedback and loop if retries remain
       revisionFeedback = `${gate.rationale} Required changes: ${gate.requiredChanges.join("; ")}`;
       prevTitle = draft.title;
-      storage.createMemory({
+      await storage.createMemory({
         runId,
         agentName: "ideation-agent",
         memoryLine: `REVISE for "${draft.title}" (${widgetType}): ${gate.rationale}`,
@@ -624,7 +665,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
 
     // Persist idea regardless of outcome
     const ideaId = `idea-${crypto.randomUUID().slice(0, 8)}`;
-    storage.createIdea({
+    await storage.createIdea({
       ideaId,
       nicheId: run.nicheId || "unassigned",
       runId,
@@ -648,7 +689,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
     createdIdeas.push(ideaId);
 
     // Ideation-agent memory
-    storage.createMemory({
+    await storage.createMemory({
       runId,
       agentName: "ideation-agent",
       memoryLine: `"${draft.title}" (${widgetType}) for ${draft.persona}/${draft.painPoint} → gate ${gate.decision} (novelty ${gate.noveltyScore}).`,
@@ -657,7 +698,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
     });
 
     // Gate-agent memory
-    storage.createMemory({
+    await storage.createMemory({
       runId,
       agentName: "gate-agent",
       memoryLine: `${gate.decision} on "${draft.title}": ${gate.rationale}`,
@@ -667,14 +708,18 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
 
     if (gate.decision !== "PASS") {
       rejectedIdeas.push(ideaId);
+      await storage.updateRun(runId, {
+        errorCount: rejectedIdeas.length,
+      } as any);
       continue;
     }
 
     // Build artifact
-    setStage(runId, "developing");
+    await setStage(runId, "developing");
     const artifactId = `art-${crypto.randomUUID().slice(0, 8)}`;
     const slug = titleToSlug(draft.title);
     const artifactType = draft.artifactType;
+    const audienceSubject = audienceSubjectFor(nicheName, draft.painPoint);
     // AI-native widgets still need a human check; static widgets/documents go straight to review or complete.
     const artifactStatus =
       artifactType === "document"
@@ -683,14 +728,14 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
         ? "review"
         : "complete";
 
-    storage.createArtifact({
+    await storage.createArtifact({
       artifactId,
       ideaId,
       runId,
       slug,
       artifactType,
       title: draft.title,
-      description: `${draft.valueHypothesis} Generated by ${runId}.`,
+      description: `${draft.valueHypothesis} Use it to make the pain visible and give the ${audienceSubject} a concrete next step.`,
       niche: run.nicheId || "unassigned",
       status: artifactStatus,
       deployUrl: null,
@@ -703,12 +748,16 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
       createdAt: now(),
     });
     createdArtifacts.push(artifactId);
+    await storage.updateRun(runId, {
+      artifactsProduced: createdArtifacts.length,
+      errorCount: rejectedIdeas.length,
+    } as any);
 
-    storage.updateIdea(ideaId, {
+    await storage.updateIdea(ideaId, {
       status: artifactStatus === "complete" ? "deployed" : "in_review",
     });
 
-    storage.createMemory({
+    await storage.createMemory({
       runId,
       agentName: "builder-agent",
       memoryLine: `Built "${draft.title}" as ${artifactType} (status ${artifactStatus}); pain=${draft.painPoint}.`,
@@ -717,14 +766,14 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
     });
 
     // Reviewing
-    setStage(runId, "reviewing");
+    await setStage(runId, "reviewing");
     const qa = await qaAgent({
       artifactId,
       title: draft.title,
-      description: `${draft.valueHypothesis} Generated by ${runId}.`,
+      description: `${draft.valueHypothesis} Use it to make the pain visible and give the ${audienceSubject} a concrete next step.`,
       artifactType,
     });
-    storage.createReview({
+    await storage.createReview({
       artifactId,
       reviewerAgent: "qa-agent",
       decision: qa.decision === "ship" ? "ship" : "revise",
@@ -734,7 +783,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
       clearIn30Seconds: 1,
       createdAt: now(),
     });
-    storage.createMemory({
+    await storage.createMemory({
       runId,
       agentName: "qa-agent",
       memoryLine: `QA ${qa.decision} "${draft.title}" polish=${qa.polishScore}: ${qa.findings.join("; ")}`,
@@ -744,10 +793,14 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
   }
 
   // Finalize run stage
-  const anyNeedsReview = createdArtifacts.some((id) => {
-    const a = storage.getArtifactById(id);
-    return a?.status === "review" || a?.status === "needs_human_review";
-  });
+  let anyNeedsReview = false;
+  for (const id of createdArtifacts) {
+    const a = await storage.getArtifactById(id);
+    if (a?.status === "review" || a?.status === "needs_human_review") {
+      anyNeedsReview = true;
+      break;
+    }
+  }
   const finalStatus = anyNeedsReview
     ? "reviewing"
     : createdArtifacts.length > 0
@@ -756,7 +809,7 @@ export async function runPipeline(runId: string): Promise<PipelineExecutionResul
   const finalStage: (typeof PIPELINE_STAGES)[number] =
     finalStatus === "complete" ? "complete" : finalStatus === "reviewing" ? "reviewing" : "gating";
 
-  storage.updateRun(runId, {
+  await storage.updateRun(runId, {
     status: finalStatus,
     currentStage: finalStage,
     artifactsProduced: createdArtifacts.length,

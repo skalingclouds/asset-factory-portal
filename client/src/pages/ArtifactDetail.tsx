@@ -35,6 +35,16 @@ const deployStatusLabels: Record<string, string> = {
   error: "Failed",
 };
 
+type GatewayStatus = {
+  configuredBaseUrl: string | null;
+  latestGatewayUrl: string | null;
+  activeBaseUrl: string;
+  usingEnvOverride: boolean;
+  usingLocalFallback: boolean;
+  projectName: string;
+  deployment: Deployment | null;
+};
+
 export default function ArtifactDetail() {
   const [, params] = useRoute("/artifacts/:id");
   const artifactId = params?.id || "";
@@ -77,6 +87,15 @@ export default function ArtifactDetail() {
       const res = await apiRequest("GET", "/api/vercel/status");
       return res.json();
     },
+  });
+
+  const { data: gatewayStatus } = useQuery<GatewayStatus>({
+    queryKey: ["/api/gateway/status"],
+    queryFn: async () => {
+      const res = await apiRequest("GET", "/api/gateway/status");
+      return res.json();
+    },
+    refetchInterval: isPolling ? 2000 : false,
   });
 
   const { data: feedbackList } = useQuery<Feedback[]>({
@@ -124,15 +143,16 @@ export default function ArtifactDetail() {
 
   const latestDeploy = deployments?.[0];
   const isDeploying = latestDeploy && !["ready", "error"].includes(latestDeploy.status || "");
+  const isGatewayDeploying = gatewayStatus?.deployment && !["ready", "error"].includes(gatewayStatus.deployment.status || "");
 
   // Poll while deploying
   useEffect(() => {
-    if (isDeploying) {
+    if (isDeploying || isGatewayDeploying) {
       setIsPolling(true);
     } else {
       setIsPolling(false);
     }
-  }, [isDeploying]);
+  }, [isDeploying, isGatewayDeploying]);
 
   const deployMutation = useMutation({
     mutationFn: async () => {
@@ -151,6 +171,28 @@ export default function ArtifactDetail() {
     onError: (err: any) => {
       toast({
         title: "Deploy failed",
+        description: err.message || "Something went wrong",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const gatewayDeployMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/gateway/deploy");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/gateway/status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/deployments"] });
+      toast({
+        title: "Gateway deployed",
+        description: "Central widget gateway is ready on Vercel.",
+      });
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Gateway deploy failed",
         description: err.message || "Something went wrong",
         variant: "destructive",
       });
@@ -327,6 +369,69 @@ export default function ArtifactDetail() {
                   </span>
                 )}
               </div>
+
+              {gatewayStatus && (
+                <div className="mb-3 rounded-md border border-[hsl(0_0%_10%)] bg-[hsl(0_0%_6%)] p-3">
+                  <div className="flex items-start gap-3">
+                    <div className={`h-8 w-8 rounded-md flex items-center justify-center flex-shrink-0 ${
+                      gatewayStatus.usingLocalFallback ? "bg-amber-500/10" :
+                      gatewayStatus.deployment?.status === "error" ? "bg-red-500/10" :
+                      "bg-emerald-500/10"
+                    }`}>
+                      {isGatewayDeploying ? (
+                        <Loader2 className="h-4 w-4 text-violet-400 animate-spin" />
+                      ) : gatewayStatus.usingLocalFallback || gatewayStatus.deployment?.status === "error" ? (
+                        <AlertTriangle className="h-4 w-4 text-amber-400" />
+                      ) : (
+                        <Cloud className="h-4 w-4 text-emerald-400" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <div className="text-sm font-medium text-foreground">Central Gateway</div>
+                        <span className="text-[10px] text-muted-foreground font-mono truncate">
+                          {gatewayStatus.projectName}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {gatewayStatus.usingEnvOverride
+                          ? "Using API_BASE_PROD_URL"
+                          : gatewayStatus.latestGatewayUrl
+                            ? "Using deployed Vercel gateway"
+                            : "Gateway will be created during deploy"}
+                      </div>
+                      <a
+                        href={gatewayStatus.activeBaseUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 block text-xs text-violet-400 hover:text-violet-300 font-mono truncate"
+                        data-testid="gateway-url"
+                      >
+                        {gatewayStatus.activeBaseUrl}
+                      </a>
+                      {gatewayStatus.deployment?.errorMessage && (
+                        <div className="text-xs text-amber-400 mt-1">{gatewayStatus.deployment.errorMessage}</div>
+                      )}
+                    </div>
+                    {!gatewayStatus.usingEnvOverride && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-violet-500/30 text-violet-400 hover:bg-violet-500/10"
+                        onClick={() => gatewayDeployMutation.mutate()}
+                        disabled={!vercelStatus?.connected || gatewayDeployMutation.isPending || !!isGatewayDeploying}
+                        data-testid="button-deploy-gateway"
+                      >
+                        {gatewayDeployMutation.isPending || isGatewayDeploying ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          "Deploy Gateway"
+                        )}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Latest deployment status */}
               {latestDeploy ? (

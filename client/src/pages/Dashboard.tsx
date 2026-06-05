@@ -16,8 +16,23 @@ import {
   Activity,
   ClipboardCheck,
   Layers,
+  Brain,
+  TrendingUp,
 } from "lucide-react";
 import type { Artifact, Run } from "@shared/schema";
+
+type LearningMetrics = {
+  currentScore: number;
+  previousScore: number;
+  scoreDelta: number;
+  direction: "improving" | "flat" | "regressing";
+  confidence: "low" | "medium" | "high";
+  currentSkillVersion: number;
+  latestSkillAgent: string | null;
+  newMemoriesSinceLatestSkill: number;
+  agentVersions: { agentName: string; cycleNumber: number; memoryCount: number; newMemories: number }[];
+  trend: { label: string; score: number; delta: number; version: number; createdAt: string }[];
+};
 
 export default function Dashboard() {
   const { data: metrics, isLoading: metricsLoading } = useQuery<{
@@ -28,7 +43,11 @@ export default function Dashboard() {
     activeRuns: number;
     pendingReviews: number;
     artifactsThisCycle: number;
-  }>({ queryKey: ["/api/metrics/factory"] });
+    artifactsThisCycleTarget: number;
+  }>({
+    queryKey: ["/api/metrics/factory"],
+    refetchInterval: 3000,
+  });
 
   const { data: nichePerf, isLoading: nicheLoading } = useQuery<{
     nicheId: string;
@@ -36,14 +55,24 @@ export default function Dashboard() {
     ideasGenerated: number;
     artifactsDeployed: number;
     passRate: number;
-  }[]>({ queryKey: ["/api/metrics/niches"] });
+  }[]>({
+    queryKey: ["/api/metrics/niches"],
+    refetchInterval: 3000,
+  });
 
   const { data: allArtifacts, isLoading: artifactsLoading } = useQuery<Artifact[]>({
     queryKey: ["/api/artifacts"],
+    refetchInterval: 3000,
   });
 
   const { data: allRuns, isLoading: runsLoading } = useQuery<Run[]>({
     queryKey: ["/api/runs"],
+    refetchInterval: 3000,
+  });
+
+  const { data: learning, isLoading: learningLoading } = useQuery<LearningMetrics>({
+    queryKey: ["/api/metrics/learning"],
+    refetchInterval: 3000,
   });
 
   const recentArtifacts = allArtifacts?.slice(0, 5) || [];
@@ -96,12 +125,105 @@ export default function Dashboard() {
             />
             <MetricCard
               label="This Cycle"
-              value={`${metrics.artifactsThisCycle}/10`}
+              value={`${metrics.artifactsThisCycle}/${metrics.artifactsThisCycleTarget || 0}`}
               icon={Layers}
               subtitle="Artifacts produced"
               testId="metric-this-cycle"
             />
           </>
+        ) : null}
+      </div>
+
+      {/* Learning Loop */}
+      <div className="mb-6">
+        <h2 className="text-sm font-semibold text-foreground mb-3">Learning Loop</h2>
+        {learningLoading ? (
+          <Skeleton className="h-40 rounded-lg" />
+        ) : learning ? (
+          <div data-testid="learning-loop-panel" className="rounded-lg border border-[hsl(0_0%_10%)] bg-card p-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <div>
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
+                  <TrendingUp className="h-3 w-3" />
+                  Compass
+                </div>
+                <div
+                  className={
+                    learning.scoreDelta > 0
+                      ? "text-xl font-semibold text-emerald-400 tabular-nums"
+                      : learning.scoreDelta < 0
+                      ? "text-xl font-semibold text-red-400 tabular-nums"
+                      : "text-xl font-semibold text-foreground tabular-nums"
+                  }
+                  data-testid="learning-score-delta"
+                >
+                  {learning.scoreDelta > 0 ? "+" : ""}{learning.scoreDelta}
+                </div>
+                <div className="text-xs text-muted-foreground capitalize">{learning.direction}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Current Score</div>
+                <div className="text-xl font-semibold text-foreground tabular-nums" data-testid="learning-current-score">
+                  {learning.currentScore}
+                </div>
+                <div className="text-xs text-muted-foreground">Prior {learning.previousScore}</div>
+              </div>
+              <div>
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground mb-1">
+                  <Brain className="h-3 w-3" />
+                  Skill Version
+                </div>
+                <div className="text-xl font-semibold text-foreground tabular-nums" data-testid="learning-skill-version">
+                  v{learning.currentSkillVersion}
+                </div>
+                <div className="text-xs text-muted-foreground">{learning.latestSkillAgent || "No skill docs yet"}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Pending Learning</div>
+                <div className="text-xl font-semibold text-foreground tabular-nums" data-testid="learning-new-memories">
+                  {learning.newMemoriesSinceLatestSkill}
+                </div>
+                <div className="text-xs text-muted-foreground">{learning.confidence} confidence</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">Agent Skill Files</div>
+                <div className="space-y-1.5">
+                  {learning.agentVersions.map((agent) => (
+                    <div key={agent.agentName} className="flex items-center gap-2 rounded-md bg-[hsl(0_0%_6%)] px-3 py-2 text-xs">
+                      <span className="text-foreground">{agent.agentName}</span>
+                      <span className="ml-auto text-muted-foreground tabular-nums">v{agent.cycleNumber}</span>
+                      <span className="text-muted-foreground tabular-nums">{agent.memoryCount} memories</span>
+                      {agent.newMemories > 0 && <span className="text-amber-300 tabular-nums">+{agent.newMemories}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-2">Trend</div>
+                <div className="space-y-1.5">
+                  {learning.trend.length === 0 ? (
+                    <div className="rounded-md bg-[hsl(0_0%_6%)] px-3 py-2 text-xs text-muted-foreground">
+                      Synthesize memories to create the first skill-file trend point.
+                    </div>
+                  ) : (
+                    learning.trend.map((point, index) => (
+                      <div key={`${point.label}-${point.version}-${index}`} className="flex items-center gap-2 rounded-md bg-[hsl(0_0%_6%)] px-3 py-2 text-xs">
+                        <span className="text-foreground">{point.label}</span>
+                        <span className="text-muted-foreground tabular-nums">v{point.version}</span>
+                        <span className="ml-auto text-muted-foreground tabular-nums">{point.score}</span>
+                        <span className={point.delta >= 0 ? "text-emerald-400 tabular-nums" : "text-red-400 tabular-nums"}>
+                          {point.delta >= 0 ? "+" : ""}{point.delta}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         ) : null}
       </div>
 
